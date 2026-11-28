@@ -123,7 +123,7 @@ export function saveProfile(p: Profile): void {
 }
 
 // ---------------- 拠点設備 ----------------
-export type Facility = 'bench' | 'storage' | 'med' | 'supply' | 'garden';
+export type Facility = 'bench' | 'storage' | 'med' | 'supply' | 'garden' | 'coop' | 'water' | 'housing';
 
 export interface FacilityDef {
   id: Facility;
@@ -180,6 +180,39 @@ export const FACILITIES: FacilityDef[] = [
       { scrap: 14, chem: 3, tools: 1 },
     ],
   },
+  {
+    id: 'coop',
+    name: '鶏小屋',
+    levels: ['未設置', 'Lv1：毎朝 缶詰2（卵。冬は半分）', 'Lv2：毎朝 缶詰3・布1（冬は半分）'],
+    costs: [
+      { scrap: 8, cloth: 4, can: 2 },
+      { scrap: 12, parts: 1, can: 3 },
+    ],
+  },
+  {
+    id: 'water',
+    name: '浄水器',
+    levels: ['未設置', 'Lv1：毎朝 きれいな水 3（冬は凍って止まる）', 'Lv2：毎朝 水 5・ハーブティー 1（冬も動く）'],
+    costs: [
+      { scrap: 8, chem: 2 },
+      { scrap: 10, electronics: 2, chem: 2 },
+    ],
+  },
+  {
+    id: 'housing',
+    name: '生存者の住居',
+    levels: ['生存者 4 人まで', 'Lv1：6 人まで・毎朝 士気 +2', 'Lv2：8 人まで・毎朝 士気 +4'],
+    costs: [
+      { scrap: 12, cloth: 8 },
+      { scrap: 18, cloth: 10, tools: 1 },
+    ],
+  },
+];
+/** 菜園で育てる作物（毎朝の収穫が変わる） */
+export const CROPS = [
+  { name: '野菜', desc: '缶詰・薬草' },
+  { name: '薬草', desc: '薬草が多く、ときどき薬品' },
+  { name: '綿花', desc: '布が多い' },
 ];
 
 export const STORAGE_SIZES = [

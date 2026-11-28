@@ -6,7 +6,7 @@
 // ============================================================
 import { BUILDS, RECIPES, type BuildKind } from '../game/constants';
 import { ATTACHMENTS, countItem, effectiveStats, ITEMS, type ItemId, isWeapon } from '../game/items';
-import { type Facility, FACILITIES } from '../game/progression';
+import { CROPS, type Facility, FACILITIES } from '../game/progression';
 import type { Slot, StorageState } from '../types';
 
 type Tab = 'mod' | 'craft' | 'build' | 'base';
@@ -71,7 +71,7 @@ export class CraftMenu {
   }
 
   /** 持ち物が変わったときだけ描き直す */
-  update(bag: (Slot | null)[], prim: Slot | null, sec: Slot | null, nearBench: boolean, base: Record<Facility, number>, storage: StorageState | null, nearStove = false): void {
+  update(bag: (Slot | null)[], prim: Slot | null, sec: Slot | null, nearBench: boolean, base: Record<Facility, number> & { crop?: number }, storage: StorageState | null, nearStove = false): void {
     this.last = [bag, prim, sec, nearBench, base, storage, nearStove];
     if (!this.open) return;
     const key = JSON.stringify([bag, prim, sec, nearBench, nearStove, base, storage?.ver, this.tab]);
@@ -156,6 +156,7 @@ export class CraftMenu {
           <p>現在：${f.levels[cur]}</p>
           ${cost ? `<p class="next">▸ 次：${f.levels[cur + 1]}</p>` : '<p class="next">最大レベルに達している</p>'}
           ${cost ? `<div class="c-act"><div class="costs">${costChips(entries, owned)}</div><button class="btn small ${state === 'ready' ? 'go' : ''}" data-upg="${f.id}" ${state === 'ready' ? '' : 'disabled'}>強化</button></div>` : ''}
+          ${f.id === 'garden' && lv >= 1 ? `<div class="c-act crops">作物：${CROPS.map((c, i) => `<button class="btn small ${(base.crop ?? 0) === i ? 'go' : 'ghost'}" data-upg="crop:${i}" title="${c.desc}">${c.name}</button>`).join('')}</div>` : ''}
         </div>`;
       });
       body = `<p class="note">素材はバックパック → 共有倉庫の順に使われる（所持数は両方の合計）。持ち帰った物資を拠点に投資しよう。</p><div class="cards">${cards.join('')}</div>`;

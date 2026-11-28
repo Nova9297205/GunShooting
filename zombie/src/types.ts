@@ -326,7 +326,7 @@ export interface ViewState {
   /** 天候の強さ 0..1（切り替わりをなめらかにする） */
   wx: number;
   /** 拠点設備のレベル */
-  base: Record<Facility, number>;
+  base: Record<Facility, number> & { crop?: number };
   /** 補給物資の投下地点（なければ null） */
   drop: { x: number; y: number } | null;
   /** 無線の依頼（その日の分） */

@@ -284,7 +284,7 @@ export const RECIPES: Recipe[] = [
 ];
 
 // ---------------- 拠点に建てる物 ----------------
-export type BuildKind = 'woodWall' | 'ironWall' | 'spike' | 'torch' | 'raintank' | 'stove' | 'cot' | 'wbench' | 'sbox' | 'fire' | 'gen' | 'flood' | 'alarm';
+export type BuildKind = 'woodWall' | 'ironWall' | 'spike' | 'torch' | 'raintank' | 'stove' | 'cot' | 'wbench' | 'sbox' | 'fire' | 'gen' | 'flood' | 'alarm' | 'turret';
 export interface BuildDef {
   kind: BuildKind;
   name: string;
@@ -309,6 +309,7 @@ export const BUILDS: BuildDef[] = [
   { kind: 'gen', name: '発電機', role: '電気', desc: '燃料 1 で一晩、近く（14 マス）の投光器・警報に電気を送る。[F] で給油（3 晩分まで）。作業台Lv2', cost: { scrap: 8, parts: 2, electronics: 2 }, hp: 250, lv: 2 },
   { kind: 'flood', name: '投光器', role: '電気', desc: '電気があると夜に広く照らす。光の中の感染体は目がくらみ、遅く・壁を壊す力も弱まる。作業台Lv2', cost: { scrap: 3, electronics: 1 }, hp: 120, lv: 2 },
   { kind: 'alarm', name: '警報', role: '電気', desc: '電気があると、夜に近づく感染体を方角つきで知らせる', cost: { scrap: 2, electronics: 1 }, hp: 80 },
+  { kind: 'turret', name: '自動タレット', role: '防衛', desc: '近づく感染体を自動で撃つ（射程 9 マス）。共有倉庫の 9mm 弾を使う（2 発で 1 発分）。作業台Lv2', cost: { scrap: 8, parts: 3, electronics: 2 }, hp: 400, lv: 2 },
   { kind: 'fire', name: '焚き火', role: '暖・明かり', desc: '体が温まり、そばで食べると休息済み。夜は明るい', cost: { scrap: 2, cloth: 1 }, hp: 120 },
 ];
 export const BUILD_KINDS: ReadonlySet<ObjKind> = new Set<ObjKind>(BUILDS.map((b) => b.kind));

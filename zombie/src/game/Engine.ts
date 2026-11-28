@@ -99,7 +99,7 @@ import {
   heldWeapon,
 } from './items';
 import { angleDiff, circleOverlapsTile, moveCircle, stepMovement } from './physics';
-import { hasPerk, PERKS, type Facility, FACILITIES, MED_REGEN, SKILLS, levelOf, sanitizeProfile, skillMods, STORAGE_SIZES } from './progression';
+import { CROPS, hasPerk, PERKS, type Facility, FACILITIES, MED_REGEN, SKILLS, levelOf, sanitizeProfile, skillMods, STORAGE_SIZES } from './progression';
 import { NOTES } from './notes';
 import { cleanMods, MODS, type ModId, modMult } from './mods';
 import { TUT_ALL, TUT_BUILD, TUT_CRAFT, TUT_DANGER, TUT_DRIVE, TUT_EVERY, TUT_HORDE, TUT_JOB, TUT_PART, TUT_REWARD, TUT_SEARCH, TUT_SLEEP, TUT_STEPS, TUT_UPGRADE, TUT2_ALL, TUT2_REWARD, TUT2_STEPS } from './tutorial';
@@ -442,7 +442,7 @@ export class HostSimulation {
   contents = new Map<number, (Slot | null)[]>();
   storage: StorageState = { ver: 1, shared: emptyBag(STORAGE_SIZES[0].shared), personal: {} };
   /** 拠点設備のレベル */
-  base: Record<Facility, number> = { bench: 1, storage: 0, med: 0, supply: 0, garden: 0 };
+  base: Record<Facility, number> & { crop?: number } = { bench: 1, storage: 0, med: 0, supply: 0, garden: 0, coop: 0, water: 0, housing: 0, crop: 0 };
   /** 大群の夜（3日ごと）：拠点の柵も安全ではなくなる */
   hordeNight = false;
   private hordeWaves = 0;
@@ -1137,6 +1137,7 @@ export class HostSimulation {
     if (this.trader && this.minute() >= 18 * 60) this.traderLeave();
     this.updateRaid(dt);
     this.updateZones(dt);
+    this.updateTurrets(dt);
     if ((this.achT -= dt) <= 0) {
       this.achT = 1;
       this.achTick();
@@ -1987,6 +1988,14 @@ export class HostSimulation {
         break;
       }
       case 'upg': {
+        // 菜園の作物を選ぶ：upg:crop:<0..2>
+        if (a === 'crop') {
+          const c = Math.max(0, Math.min(CROPS.length - 1, n(b)));
+          if (this.base.crop === c) return;
+          this.base.crop = c;
+          this.events.push({ k: 'feed', cat: 'info', t: `${p.name} が菜園の作物を「${CROPS[c].name}」に変えた（${CROPS[c].desc}）`, c: '#c9e08a' });
+          return;
+        }
         // 拠点設備の強化：upg:<facility>（バッグ → 共有倉庫の順に素材を使う）
         if (!this.nearKind(p, BENCH_KINDS, BENCH_RANGE)) return this.pop(p, '作業台の近くで行う', '#c87a6a');
         const def = FACILITIES.find((f) => f.id === a);
@@ -2551,7 +2560,7 @@ export class HostSimulation {
     }
     // 生存者の救出・物資の車列も、ときどき混ざる
     this.npcs = this.npcs.filter((n) => n.follow >= 0);
-    if (this.survivors.length < 4 && Math.random() < 0.45) {
+    if (this.survivors.length < 4 + 2 * this.base.housing && Math.random() < 0.45) {
       const st = this.newSurvivorSite();
       if (st) out.push(st);
     }
@@ -2825,6 +2834,49 @@ export class HostSimulation {
     this.events.push({ k: 'banner', t: '治療薬の製法を送信した', s: `${p.name} が無線で世界へ — 感染は終わりに向かう。生き延びた！`, c: '#7fe0c0', snd: 'clear' });
     return true;
   }
+  /** 自動タレット：近い感染体を撃つ。共有倉庫の 9mm 弾を使う */
+  private turretT = 0;
+  private turretShots = 0;
+  private turretDry = false;
+  private updateTurrets(dt: number): void {
+    if ((this.turretT -= dt) > 0) return;
+    this.turretT = 0.5;
+    let any = false;
+    for (const o of this.world.objects.values()) {
+      if (o.kind !== 'turret' || o.hp <= 0) continue;
+      any = true;
+      const x = (o.tx + 0.5) * TILE;
+      const y = (o.ty + 0.5) * TILE;
+      let best: SimZombie | null = null;
+      let bd = 9 * TILE;
+      for (const z of this.zombies) {
+        if (z.dead) continue;
+        const d = Math.hypot(z.x - x, z.y - y);
+        if (d < bd && this.world.lineWalkable(x, y, z.x, z.y)) {
+          bd = d;
+          best = z;
+        }
+      }
+      if (!best) continue;
+      // 2 発ごとに 9mm 弾を 1 つ使う
+      if (this.turretShots % 2 === 0) {
+        if (countItem(this.storage.shared, 'ammo9') < 1) {
+          if (!this.turretDry) this.events.push({ k: 'feed', cat: 'danger', t: '自動タレットの弾切れ — 共有倉庫に 9mm 弾を入れろ', c: '#e0a060' });
+          this.turretDry = true;
+          continue;
+        }
+        removeItem(this.storage.shared, 'ammo9', 1);
+        this.storage.ver++;
+      }
+      this.turretDry = false;
+      this.turretShots++;
+      const a = Math.atan2(best.y - y, best.x - x);
+      this.events.push({ k: 'tshot', x, y, a: r2(a), id: o.id });
+      this.damageZombie(best, 24, -1, Math.cos(a), Math.sin(a), 60, false);
+      this.makeNoise(x, y, 380, false);
+    }
+    if (!any) this.turretT = 2;
+  }
   /** 世界の変化：毎朝、火事・停電・洪水・縄張りが起き、日を追って広がる・収まる */
   private zoneSeq = 1;
   private zoneT = 0;
@@ -2935,6 +2987,10 @@ export class HostSimulation {
     const bc = box ? this.contents.get(box.id) : undefined;
     const r = moraleMorning(this.people, bc ? [this.storage.shared, bc] : [this.storage.shared], this.winter(), this.morale);
     this.storage.ver++;
+    if (this.base.housing) {
+      r.d += this.base.housing * 2;
+      r.why.push(`住居 +${this.base.housing * 2}`);
+    }
     this.moraleAdd(r.d);
     this.events.push({ k: 'feed', cat: r.hungry ? 'danger' : 'info', t: `拠点の生存者 ${this.people.length} 人が朝ごはん（共有倉庫・収納箱から ${r.eaten} 食）— 士気 ${this.morale}${r.why.length ? `：${r.why.join('・')}` : ''}`, c: r.hungry ? '#e0a060' : '#9fd0f0' });
   }
@@ -5239,10 +5295,28 @@ export class HostSimulation {
     if (this.base.med >= 2) addItem(c, 'medkit', 1);
     // 菜園の収穫
     if (this.base.garden >= 1 && !this.winter()) {
-      addItem(c, 'can', this.base.garden >= 2 ? 4 : 2);
-      addItem(c, 'herbs', this.base.garden >= 2 ? 2 : 1);
-      if (this.base.garden >= 2) addItem(c, 'mre', 1);
+      const g2 = this.base.garden >= 2;
+      if ((this.base.crop ?? 0) === 1) {
+        addItem(c, 'herbs', g2 ? 5 : 3);
+        if (g2 || Math.random() < 0.4) addItem(c, 'chem', 1);
+      } else if ((this.base.crop ?? 0) === 2) addItem(c, 'cloth', g2 ? 7 : 4);
+      else {
+        addItem(c, 'can', g2 ? 4 : 2);
+        addItem(c, 'herbs', g2 ? 2 : 1);
+        if (g2) addItem(c, 'mre', 1);
+      }
     }
+    // 鶏小屋：冬は半分
+    if (this.base.coop >= 1) {
+      const w = this.winter() ? 0.5 : 1;
+      addItem(c, 'can', Math.max(1, Math.round((this.base.coop >= 2 ? 3 : 2) * w)));
+      if (this.base.coop >= 2) addItem(c, 'cloth', 1);
+    }
+    // 浄水器：Lv1 は冬に凍る
+    if (this.base.water >= 2) {
+      addItem(c, 'water', 5);
+      addItem(c, 'tea', 1);
+    } else if (this.base.water >= 1 && !this.winter()) addItem(c, 'water', 3);
     // 拠点の生存者：毎朝それぞれの役割で物を作ってくれる
     this.survivors.forEach((r, i) => {
       // 士気と「働き者」で量が変わる
