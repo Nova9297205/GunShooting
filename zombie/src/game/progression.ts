@@ -200,6 +200,7 @@ export interface RunRecord {
   players: number;
   /** 救助されてクリア */
   won?: boolean;
+  ending?: 'cure';
   run?: 'd30' | 'endless';
   /** 読んだ手記の数 */
   notes?: number;

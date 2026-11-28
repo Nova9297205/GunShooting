@@ -2918,6 +2918,7 @@ export class Renderer {
     if (hungry) warn('空腹', '#e0a33a');
     if (tired) warn('息切れ', '#7fa2bf');
     if ((me.tox ?? 0) > 50) warn('汚染', '#c8d050');
+    if ((me.inf ?? 0) > 0) warn(`感染 ${Math.round(me.inf ?? 0)}%`, '#e05a5a');
     // バッグがほぼ満杯：これ以上は拾えない＝帰還の合図
     if (me.bag.filter((s) => s).length >= me.bag.length - 1) warn('バッグ満杯', '#93b77c');
     // 休息済み（良い状態なので点滅させない）
@@ -3328,7 +3329,8 @@ export class Renderer {
     const pw = 236;
     const x = this.w - pw - 12;
     const y = this.miniBottom + 10;
-    const ph = 50;
+    const cu = view.cure;
+    const ph = cu ? 64 : 50;
     panel(ctx, x, y, pw, ph);
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
@@ -3348,6 +3350,12 @@ export class Renderer {
     while (ctx.measureText(t).width > pw - 20 && t.length > 4) t = t.slice(0, -2) + '…';
     ctx.fillStyle = '#c9c2a0';
     ctx.fillText(t, x + 10, y + 41);
+    if (cu) {
+      let c2 = cu.made ? '治療薬：製法を送信した' : !cu.data ? '治療薬：研究施設（地図の◆）で研究データを' : cu.samples < 3 ? `治療薬：検体 ${cu.samples}/3（精鋭・巨像・酸を吐く者）` : '治療薬：作業台で調合 → 無線で送信';
+      while (ctx.measureText(c2).width > pw - 20 && c2.length > 4) c2 = c2.slice(0, -2) + '…';
+      ctx.fillStyle = '#7fe0c0';
+      ctx.fillText(c2, x + 10, y + 55);
+    }
     this.tutH += ph + 8;
   }
 
@@ -3632,7 +3640,7 @@ export class Renderer {
       if (st.done) continue;
       const sx = X(st.tx + 0.5);
       const sy = Y(st.ty + 0.5);
-      ctx.fillStyle = st.kind === 'tower' ? '#f0c040' : st.kind === 'stash' ? '#7fd8d0' : '#c08af0';
+      ctx.fillStyle = st.kind === 'tower' ? '#f0c040' : st.kind === 'stash' || st.kind === 'lab' ? '#7fd8d0' : '#c08af0';
       ctx.beginPath();
       ctx.moveTo(sx, sy - 5);
       ctx.lineTo(sx + 5, sy);
@@ -3864,7 +3872,7 @@ export class Renderer {
       if (best) marker(best.x, best.y, '#7fa6d0', '橋 ', 'dot');
     }
     if (view.drop) marker(view.drop.x, view.drop.y, '#e07050', '', 'drop');
-    for (const st of view.sites ?? []) if (!st.done) marker((st.tx + 0.5) * TILE, (st.ty + 0.5) * TILE, st.kind === 'tower' ? '#f0c040' : st.kind === 'stash' ? '#7fd8d0' : '#c08af0', '◆ ', 'dot');
+    for (const st of view.sites ?? []) if (!st.done) marker((st.tx + 0.5) * TILE, (st.ty + 0.5) * TILE, st.kind === 'tower' ? '#f0c040' : st.kind === 'stash' || st.kind === 'lab' ? '#7fd8d0' : '#c08af0', '◆ ', 'dot');
     if (me.veh === undefined) {
       let best: VehicleSnap | null = null;
       let bd = 70 * TILE;
@@ -3996,7 +4004,7 @@ export class Renderer {
       const sx = X(st.tx + 0.5);
       const sy = Y(st.ty + 0.5);
       ctx.globalAlpha = st.done ? 0.35 : 1;
-      ctx.fillStyle = st.kind === 'tower' ? '#f0c040' : st.kind === 'stash' ? '#7fd8d0' : '#c08af0';
+      ctx.fillStyle = st.kind === 'tower' ? '#f0c040' : st.kind === 'stash' || st.kind === 'lab' ? '#7fd8d0' : '#c08af0';
       ctx.strokeStyle = '#140a1c';
       ctx.lineWidth = 2;
       ctx.beginPath();

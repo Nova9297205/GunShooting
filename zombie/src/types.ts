@@ -160,6 +160,9 @@ export interface PlayerSnap extends MoveBody {
   job?: string;
   /** 交易の所持金 */
   coin?: number;
+  /** 感染（0〜100）と、抗生物質で進まない残り秒 */
+  inf?: number;
+  abxT?: number;
   /** 背負っているリュック（バッグのマスと重さが増える） */
   pack?: ItemId;
   /** 装備している近接武器（耐久は w.mag に入れる） */
@@ -344,6 +347,8 @@ export interface ViewState {
   npcs?: { id: number; x: number; y: number; a: number; hp: number; role: string; follow: number }[];
   /** 交易：拠点に来ている商人 */
   trader?: { x: number; y: number };
+  /** 治療薬の進み具合 */
+  cure?: { made: boolean; data: boolean; samples: number };
   /** 世界の変化（火事・停電・洪水・縄張り） */
   wz?: { id: number; kind: 'fire' | 'burnt' | 'blackout' | 'flood' | 'nest'; x: number; y: number; r: number; age: number; kills?: number }[];
   /** 勢力との関係 */
@@ -367,7 +372,7 @@ export interface ViewState {
 /** 異変：墜落したヘリ・感染体の巣・封鎖された武器庫。見張りを倒して箱を開けると制圧 */
 export interface SiteSnap {
   id: number;
-  kind: 'heli' | 'nest' | 'armory' | 'tower' | 'stash' | 'survivor' | 'convoy';
+  kind: 'heli' | 'nest' | 'armory' | 'tower' | 'stash' | 'survivor' | 'convoy' | 'lab';
   name: string;
   tx: number;
   ty: number;
@@ -470,6 +475,8 @@ export interface GameResult {
   /** 週替わりの挑戦の週（例 2026-W48） */
   weekly?: string;
   run?: RunMode;
+  /** 治療薬のエンディング（救助とは別の記録） */
+  ending?: 'cure';
   players: { id: number; name: string; kills: number; value: number; xp: number[] }[];
 }
 

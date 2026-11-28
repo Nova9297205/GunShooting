@@ -29,6 +29,7 @@ export interface RunStats {
   weekly: boolean;
   solo: boolean;
   winterSurvived: boolean;
+  cured?: boolean;
 }
 
 export function emptyRun(): RunStats {
@@ -78,6 +79,7 @@ export const ACHVS: Achv[] = [
   { id: 'rescue-endless', name: '自分で呼んだ', desc: '期限なしモードで救助を呼んで脱出する', ok: (r) => r.won && r.run === 'endless' },
   { id: 'rescue-mods', name: '逆境', desc: 'ルールの変化 3 つ以上で救助される', ok: (r) => r.won && r.mods >= 3 },
   { id: 'rescue-solo', name: 'ひとりきり', desc: 'ソロで救助される', ok: (r) => r.won && r.solo },
+  { id: 'cure', name: '特効薬', desc: '治療薬を作って製法を送信する', ok: (r) => !!r.cured },
   { id: 'rescue-weekly', name: '今週の生還者', desc: '週替わりの挑戦で救助される', ok: (r) => r.won && r.weekly },
 ];
 

@@ -300,7 +300,7 @@ const DISTRICT_LOOT: Record<DistrictKind, { mul: LootMul; extra: LootRow[] }> = 
   residential: { mul: { can: 1.6, cloth: 1.6, bandage: 1.4, valuables: 1.3 }, extra: [] },
   commercial: { mul: { can: 1.7, mre: 1.4, electronics: 1.7, valuables: 1.8, chem: 1.3 }, extra: [] },
   industrial: { mul: { scrap: 2.2, parts: 2, tools: 3, gunpowder: 1.7, electronics: 1.4, can: 0.6 }, extra: [] },
-  civic: { mul: { bandage: 1.5, medkit: 2.2, stim: 2, chem: 1.8, ammo9: 1.4, ammo9ap: 1.6 }, extra: [['antitox', 1.6, 1, 1]] },
+  civic: { mul: { bandage: 1.5, medkit: 2.2, stim: 2, chem: 1.8, ammo9: 1.4, ammo9ap: 1.6 }, extra: [['antitox', 1.6, 1, 1], ['abx', 1.2, 1, 1]] },
   military: { mul: { ammo762: 1.6, ammo762ap: 2.2, weapon: 1.7, attach: 1.7, mre: 1.6, slug: 1.6 }, extra: [['intel', 0.9, 1, 1]] },
   forest: { mul: { shells: 2, cloth: 1.3, can: 0.6, valuables: 0.5 }, extra: [['herbs', 3.5, 1, 3]] },
   wild: { mul: { scrap: 1.5, gunpowder: 1.5, valuables: 1.3, parts: 1.2 }, extra: [] },
@@ -361,7 +361,7 @@ export interface SaveData {
     tool: number;
     kills: number;
     xp: number[];
-    body?: { fatigue: number; cold: number; bleed: boolean; frac: number; fracT: number; pack?: ItemId; mel?: Slot; home?: { x: number; y: number }; tut?: number; job?: string; coin?: number };
+    body?: { fatigue: number; cold: number; bleed: boolean; frac: number; fracT: number; pack?: ItemId; mel?: Slot; home?: { x: number; y: number }; tut?: number; job?: string; coin?: number; inf?: number };
   }[];
   extra?: Record<string, unknown>;
 }
@@ -738,7 +738,7 @@ export class HostSimulation {
         tool: p.tool,
         kills: p.kills,
         xp: p.xp,
-        body: { fatigue: p.fatigue ?? 0, cold: p.cold ?? 0, bleed: !!p.bleed, frac: p.frac ?? 0, fracT: p.fracT ?? 0, pack: p.pack, mel: p.mel, home: p.home, tut: p.tut ?? 0, job: p.job, coin: p.coin ?? 0 },
+        body: { fatigue: p.fatigue ?? 0, cold: p.cold ?? 0, bleed: !!p.bleed, frac: p.frac ?? 0, fracT: p.fracT ?? 0, pack: p.pack, mel: p.mel, home: p.home, tut: p.tut ?? 0, job: p.job, coin: p.coin ?? 0, inf: p.inf ?? 0 },
       })),
       extra: this.saveExtra(),
     };
@@ -746,7 +746,7 @@ export class HostSimulation {
 
   /** 追加の保存項目（拡張用） */
   protected saveExtra(): Record<string, unknown> {
-    return { zones: this.world.zones, zoneSeq: this.zoneSeq, people: this.people, morale: this.morale, rep: this.rep, raid: this.raid, trader: this.trader, tstock: this.trader ? this.contents.get(TRADE_ID) : undefined, ach: { run: this.run, got: [...this.achGot], codex: [...this.codexGot] }, titansKilled: this.titansKilled, weekly: this.weekly, mods: [...this.mods], locks: [...this.locks.entries()].map(([k, v]) => [k, v.levers]), survivors: this.survivors, notesRead: this.notesRead, runMode: this.runMode, rescue: this.rescue, rsites: this.rsites, sites: this.sites, siteSeq: this.siteSeq, jobs: this.jobs, jobSeq: this.jobSeq, radioDone: this.radioDone, vehicles: this.vehicles.map((v) => ({ ...v, seats: [-1, -1, -1], inp: null, spd: 0 })), vehSeq: this.vehSeq };
+    return { cure: this.cure, zones: this.world.zones, zoneSeq: this.zoneSeq, people: this.people, morale: this.morale, rep: this.rep, raid: this.raid, trader: this.trader, tstock: this.trader ? this.contents.get(TRADE_ID) : undefined, ach: { run: this.run, got: [...this.achGot], codex: [...this.codexGot] }, titansKilled: this.titansKilled, weekly: this.weekly, mods: [...this.mods], locks: [...this.locks.entries()].map(([k, v]) => [k, v.levers]), survivors: this.survivors, notesRead: this.notesRead, runMode: this.runMode, rescue: this.rescue, rsites: this.rsites, sites: this.sites, siteSeq: this.siteSeq, jobs: this.jobs, jobSeq: this.jobSeq, radioDone: this.radioDone, vehicles: this.vehicles.map((v) => ({ ...v, seats: [-1, -1, -1], inp: null, spd: 0 })), vehSeq: this.vehSeq };
   }
 
   /** セーブから再開：同じシードで世界を作り直し、変化と状態を戻す。ロビーの各スロットに保存された人を割り当てる */
@@ -771,6 +771,8 @@ export class HostSimulation {
     sim.mods = new Set(cleanMods((data.extra as { mods?: unknown } | undefined)?.mods));
     sim.weekly = (data.extra as { weekly?: string } | undefined)?.weekly ?? '';
     sim.titansKilled = (data.extra as { titansKilled?: number } | undefined)?.titansKilled ?? 0;
+    const cx2 = (data.extra as { cure?: { lab: boolean; made: boolean } } | undefined)?.cure;
+    if (cx2) sim.cure = { ...cx2 };
     const zx = data.extra as { zones?: WZone[]; zoneSeq?: number } | undefined;
     sim.world.zones = zx?.zones ?? [];
     sim.zoneSeq = zx?.zoneSeq ?? 1;
@@ -916,6 +918,7 @@ export class HostSimulation {
       p.hunger = Math.max(5, p.hunger - (100 / PLAYER.hungerSeconds) * skip * 0.35);
       p.hp = p.maxHp;
       p.tox = Math.max(0, p.tox - 40);
+      if (p.inf) p.inf = Math.max(0, p.inf - 15);
       p.rested = 480;
       p.fatigue = 0;
       p.cold = 0;
@@ -1012,6 +1015,7 @@ export class HostSimulation {
       sites: [...this.sites, ...this.rsites].map((x) => ({ id: x.id, kind: x.kind, name: x.name, tx: x.tx, ty: x.ty, crate: x.crate, ...(x.done ? { done: true } : {}) })),
       rescue: this.rescueSnap(),
       rep: this.rep,
+      ...(this.cure.lab ? { cure: { made: this.cure.made, data: this.cure.made || this.rsites.some((x) => x.kind === 'lab' && x.done), samples: this.players.reduce((a, q) => a + countItem(q.bag, 'sample'), countItem(this.storage.shared, 'sample')) } } : {}),
       ...(this.world.zones.length ? { wz: this.world.zones } : {}),
       ...(this.raid ? { raid: { stage: this.raid.stage, amount: this.raid.amount, t: Math.round(this.raid.t) } } : {}),
       ...(this.trader ? { trader: { x: Math.round(this.trader.x), y: Math.round(this.trader.y) } } : {}),
@@ -1055,6 +1059,7 @@ export class HostSimulation {
         swings: p.swings,
         kills: p.kills,
         ...(p.coin ? { coin: p.coin } : {}),
+        ...(p.inf ? { inf: Math.round(p.inf) } : {}),
         searchId: p.search ? p.search.cid : 0,
         searchP: p.search ? r2(p.search.t / p.search.dur) : 0,
         viewing: p.viewing,
@@ -1110,6 +1115,10 @@ export class HostSimulation {
 
   step(dt: number): void {
     if (this.gameOver) return;
+    if (this.cureT > 0) {
+      this.cureT -= dt;
+      if (this.cureT <= 0) return this.finish(true, 'cure');
+    }
     if (this.winT > 0) {
       this.winT -= dt;
       if (this.winT <= 0) return this.finish(true);
@@ -1172,16 +1181,18 @@ export class HostSimulation {
   }
 
   /** 終わり：救助された（won）／全滅 */
-  private finish(won: boolean): void {
+  private finish(won: boolean, ending: 'rescue' | 'cure' = 'rescue'): void {
     {
-      this.run.won = won;
-      if (won) this.codex('ending', this.runMode === 'd30' ? 'rescue-d30' : 'rescue-endless');
+      this.run.won = won && ending === 'rescue';
+      this.run.cured = won && ending === 'cure';
+      if (won) this.codex('ending', ending === 'cure' ? 'cure' : this.runMode === 'd30' ? 'rescue-d30' : 'rescue-endless');
       this.achTick();
       this.gameOver = true;
       this.result = {
         day: this.day,
         won,
         run: this.runMode,
+        ...(won && ending === 'cure' ? { ending: 'cure' as const } : {}),
         notes: this.notesRead,
         titans: this.titansKilled,
         mods: [...this.mods],
@@ -1302,6 +1313,7 @@ export class HostSimulation {
         return;
       }
       this.checkRescueParts();
+      this.checkCure();
       this.announceThreat();
       const sd = seasonDay(this.day);
       if (sd === 1 && this.day > 1) this.run.winterSurvived = true;
@@ -1416,6 +1428,7 @@ export class HostSimulation {
     const cfx = (CAMPFIRE_TILE.x + 0.5) * TILE;
     const cfy = (CAMPFIRE_TILE.y + 0.5) * TILE;
     const resting = Math.hypot(p.x - cfx, p.y - cfy) < 170 || !!this.nearKind(p, FIRE_KINDS, 170);
+    this.updateInfection(p, dt);
     if (!resting) p.hunger = Math.max(0, p.hunger - (100 / PLAYER.hungerSeconds) * dt * ((p.rested ?? 0) > 0 ? 0.75 : 1) * (this.winter() ? 1.3 : 1) * (p.job === 'cook' ? 0.85 : 1));
     if (p.hunger <= 0) {
       p.hp -= PLAYER.starveDps * dt;
@@ -1726,6 +1739,10 @@ export class HostSimulation {
     p.hp = Math.min(p.maxHp, p.hp + v);
     if (id === 'medkit') p.tox = Math.max(0, p.tox - 25);
     if (id === 'antitox') p.tox = Math.max(0, p.tox - 60);
+    if (id === 'abx') {
+      p.inf = Math.max(0, (p.inf ?? 0) - 45 * (p.job === 'medic' ? 1.5 : 1));
+      p.abxT = CYCLE_SECONDS * 0.4;
+    }
     if (id === 'herbs') p.tox = Math.max(0, p.tox - 10);
     if (id === 'stim') {
       p.tox = Math.max(0, p.tox - 15);
@@ -1735,7 +1752,7 @@ export class HostSimulation {
       p.staminaDelay = 0;
     }
     this.gainXp(p, 3, id === 'medkit' ? 5 : 2);
-    this.pop(p, id === 'stim' ? `興奮剤！ HP +${v}・スタミナ全快` : id === 'antitox' ? '解毒剤：汚染度 -60' : `HP +${v}`, '#8fbf8a', 'heal');
+    this.pop(p, id === 'stim' ? `興奮剤！ HP +${v}・スタミナ全快` : id === 'antitox' ? '解毒剤：汚染度 -60' : id === 'abx' ? `抗生物質：感染 ${Math.round(p.inf ?? 0)}%・しばらく進まない` : `HP +${v}`, '#8fbf8a', 'heal');
   }
 
   private useFood(p: SimPlayer, explicit: boolean): boolean {
@@ -1848,7 +1865,7 @@ export class HostSimulation {
           this.eat(p, s.id);
         } else if (cat === 'med') {
           const cleans = s.id === 'antitox' || s.id === 'herbs' || s.id === 'medkit' || s.id === 'stim';
-          const treats = (p.bleed && (s.id === 'bandage' || s.id === 'medkit' || s.id === 'salve')) || (s.id === 'splint' && p.frac === 1) || s.id === 'painkiller';
+          const treats = (p.bleed && (s.id === 'bandage' || s.id === 'medkit' || s.id === 'salve')) || (s.id === 'splint' && p.frac === 1) || s.id === 'painkiller' || (s.id === 'abx' && (p.inf ?? 0) > 0);
           if (s.id === 'splint' && p.frac !== 1) return this.pop(p, '骨折していない', '#cccccc');
           if (p.hp >= p.maxHp && !(cleans && p.tox > 0) && !treats) return this.pop(p, 'HPは満タン', '#cccccc');
           this.heal(p, s.id);
@@ -2586,6 +2603,7 @@ export class HostSimulation {
         if (st.kind === 'convoy') this.run.convoys++;
         if (st.kind === 'stash') this.events.push({ k: 'feed', cat: 'loot', t: `${st.name}を見つけた`, c: '#7fd8d0', snd: 'clear' });
         else if (st.kind === 'tower') this.events.push({ k: 'feed', cat: 'up', t: `${st.name}を制圧 — 救助無線の部品を拠点の無線へ持ち帰れ`, c: '#f0d070', snd: 'clear' });
+        else if (st.kind === 'lab') this.events.push({ k: 'feed', cat: 'up', t: `${st.name}を奪還 — 研究データを手に入れた。検体 3 つを集めて作業台で治療薬を作れ`, c: '#7fe0c0', snd: 'clear' });
         else this.events.push({ k: 'feed', cat: 'up', t: `異変を制圧：${st.name}`, c: '#c08af0', snd: 'clear' });
         for (const p of this.players) if (p.status === 'alive') this.gainXp(p, 1, 30);
         continue;
@@ -2595,7 +2613,7 @@ export class HostSimulation {
       if (!st.guards && this.players.some((p) => p.status === 'alive' && Math.hypot(p.x / TILE - st.tx, p.y / TILE - st.ty) < 40)) {
         st.guards = true;
         const tier = this.tierAt(st.tx, st.ty);
-        const types: ZombieType[] = st.kind === 'convoy' ? ['soldier', 'soldier', 'runner', 'soldier', 'brute'] : st.kind === 'tower' ? (['soldier', 'runner', 'brute', 'walker', 'runner', 'soldier', 'brute', 'runner'] as ZombieType[]).slice(0, 4 + tier) : st.kind === 'nest' ? ['walker', 'runner', 'walker', 'runner', 'bloater', 'walker', 'runner', 'brute'] : st.kind === 'armory' ? ['soldier', 'soldier', 'brute', 'soldier'] : ['soldier', 'runner', 'brute', 'soldier', 'runner'];
+        const types: ZombieType[] = st.kind === 'convoy' ? ['soldier', 'soldier', 'runner', 'soldier', 'brute'] : st.kind === 'tower' ? (['soldier', 'runner', 'brute', 'walker', 'runner', 'soldier', 'brute', 'runner'] as ZombieType[]).slice(0, 4 + tier) : st.kind === 'nest' ? ['walker', 'runner', 'walker', 'runner', 'bloater', 'walker', 'runner', 'brute'] : st.kind === 'armory' ? ['soldier', 'soldier', 'brute', 'soldier'] : st.kind === 'lab' ? ['soldier', 'spitter', 'brute', 'soldier', 'runner', 'spitter'] : ['soldier', 'runner', 'brute', 'soldier', 'runner'];
         types.forEach((t, k) => {
           const a = (k / types.length) * Math.PI * 2;
           for (let r = 2; r < 7; r++) {
@@ -2725,6 +2743,87 @@ export class HostSimulation {
     this.contents.delete(TRADE_ID);
     for (const p of this.players) if (p.viewing === TRADE_ID) p.viewing = 0;
     this.events.push({ k: 'feed', cat: 'info', t: `商人の一団は去った（次は ${this.rep.m >= 70 ? 2 : 3} 日後）`, c: '#aab4c8' });
+  }
+  /** 感染と治療薬：lab＝研究施設を知らせた・made＝治療薬を送信した */
+  cure = { lab: false, made: false };
+  private cureT = 0;
+  /** 噛まれた：感染が始まる（すでに感染していれば進む） */
+  private bite(p: SimPlayer, z: SimZombie): void {
+    const ch = z.elite ? 0.2 : z.type === 'crawler' || z.type === 'runner' ? 0.1 : z.type === 'titan' ? 0 : 0.06;
+    if (Math.random() >= ch) return;
+    const before = p.inf ?? 0;
+    p.inf = Math.min(99, before + (before > 0 ? 10 : 5));
+    if (before <= 0) this.events.push({ k: 'feed', cat: 'danger', t: `${p.name} が噛まれた — 感染した！ 放っておくと進んで倒れる。抗生物質（病院・作業台で薬品2・薬草2）で抑えられる`, c: '#e05a5a', id: p.id, snd: 'alarm' });
+  }
+  /** 感染の進行（ホストが毎ステップ） */
+  private updateInfection(p: SimPlayer, dt: number): void {
+    const inf = p.inf ?? 0;
+    if (inf <= 0 || p.status !== 'alive') return;
+    if ((p.abxT ?? 0) > 0) {
+      p.abxT = Math.max(0, (p.abxT ?? 0) - dt);
+      return;
+    }
+    // 手当てしないと、約 1 日と少しで倒れる
+    const next = inf + (100 / (CYCLE_SECONDS * 1.2)) * dt;
+    for (const [lv, msg] of [[25, '熱っぽい'], [50, '咳が止まらない'], [75, '体が言うことをきかない — HP が減っていく']] as const)
+      if (inf < lv && next >= lv) this.events.push({ k: 'feed', cat: 'danger', t: `${p.name}：感染 ${lv}% — ${msg}。抗生物質で抑えろ`, c: '#e05a5a', id: p.id, snd: lv >= 75 ? 'alarm' : undefined });
+    p.inf = next;
+    if (next >= 75) p.hp = Math.max(Math.min(p.hp, p.maxHp * 0.25), p.hp - 0.4 * dt);
+    if (next >= 100) {
+      p.inf = 40;
+      this.events.push({ k: 'feed', cat: 'danger', t: `${p.name} が感染で倒れた…`, c: '#e05a5a', snd: 'alarm' });
+      this.downPlayer(p);
+    }
+  }
+  /** 研究施設：治療薬の研究データがある（見張りは手強い） */
+  private newLabSite(): void {
+    const used = new Set([...this.sites, ...this.rsites].map((x) => `${x.tx},${x.ty}`));
+    const cands = this.world.locations
+      .map((l, i) => ({ l, i }))
+      .filter(({ l }) => l.kind !== 'base' && l.kind !== 'ruin' && l.tier >= 2)
+      .sort((a, b) => (a.l.kind === 'hospital' ? -3 : a.l.kind === 'military' || a.l.kind === 'police' ? -1.5 : 0) - (b.l.kind === 'hospital' ? -3 : b.l.kind === 'military' || b.l.kind === 'police' ? -1.5 : 0) + Math.abs(a.l.tier - 3) - Math.abs(b.l.tier - 3) + (Math.random() - 0.5) * 0.9);
+    for (const { l, i } of cands) {
+      const spot = this.crateSpot(i);
+      if (!spot || used.has(`${spot[0]},${spot[1]}`)) continue;
+      const o: SimObj = { id: this.nextObjId++, kind: 'mcrate', tx: spot[0], ty: spot[1], hp: 1, maxHp: 1, ready: 1, regrowT: 0 };
+      this.world.setObj(o);
+      this.changed.add(o.id);
+      const c = emptyBag(8);
+      addItem(c, 'labdata', 1);
+      addItem(c, 'sample', 1);
+      addItem(c, 'abx', 2);
+      addItem(c, 'chem', 2);
+      this.contents.set(o.id, c);
+      this.rsites.push({ id: this.siteSeq++, kind: 'lab', name: `${l.name}の研究施設`, tx: spot[0], ty: spot[1], crate: o.id, guards: false });
+      return;
+    }
+  }
+  /** 毎朝：研究施設の知らせ・研究データを失くしたら置き直す（進行不能にしない） */
+  private checkCure(): void {
+    if (this.cure.made || this.day < 6) return;
+    const lost = !this.partExists('labdata') && !this.partExists('cure');
+    if (!this.cure.lab || (lost && !this.rsites.some((x) => x.kind === 'lab' && !x.done))) {
+      this.rsites = this.rsites.filter((x) => x.kind !== 'lab');
+      this.newLabSite();
+      this.events.push({
+        k: 'feed',
+        cat: 'info',
+        t: this.cure.lab ? '無線：研究データの写しが別の研究施設にある（地図に◆）' : '無線：「治療薬の研究をしていた施設がある。研究データと感染体の検体 3 つ（精鋭・巨像・酸を吐く者から採れる）があれば、作業台で治療薬が作れる」（地図に◆）',
+        c: '#7fe0c0',
+        snd: 'alarm',
+      });
+      this.cure.lab = true;
+    }
+  }
+  /** 無線で治療薬の製法を送信 → もう 1 つのエンディング */
+  private sendCure(p: SimPlayer): boolean {
+    if (this.cure.made || this.cureT > 0) return false;
+    if (countItem(p.bag, 'cure') + countItem(this.storage.shared, 'cure') < 1) return false;
+    this.payCost(p, { cure: 1 });
+    this.cure.made = true;
+    this.cureT = 7;
+    this.events.push({ k: 'banner', t: '治療薬の製法を送信した', s: `${p.name} が無線で世界へ — 感染は終わりに向かう。生き延びた！`, c: '#7fe0c0', snd: 'clear' });
+    return true;
   }
   /** 世界の変化：毎朝、火事・停電・洪水・縄張りが起き、日を追って広がる・収まる */
   private zoneSeq = 1;
@@ -2985,7 +3084,7 @@ export class HostSimulation {
       const st = this.storage.shared;
       for (let k = 0; k < 4; k++) {
         // 救助無線の部品は持っていかない（進行不能にしない）
-        const idx = st.map((x, i) => (x && !x.id.startsWith('rpart') ? i : -1)).filter((i) => i >= 0);
+        const idx = st.map((x, i) => (x && !x.id.startsWith('rpart') && x.id !== 'labdata' && x.id !== 'cure' ? i : -1)).filter((i) => i >= 0);
         if (!idx.length) break;
         const i = idx[Math.floor(Math.random() * idx.length)];
         got.push(`${ITEMS[st[i]!.id].name}×${st[i]!.n}`);
@@ -3368,6 +3467,7 @@ export class HostSimulation {
 
   /** 無線で報告：回収の依頼の品を（バックパック → 共有倉庫の順に）渡す */
   private useRadio(p: SimPlayer): void {
+    if (this.sendCure(p)) return;
     if (this.payTribute(p)) return;
     // 軍の機密書類を無線で軍の残党に渡す（信頼が上がる）
     const intel = countItem(p.bag, 'intel');
@@ -5399,6 +5499,7 @@ export class HostSimulation {
     if (z.attackCd > 0) return;
     if (near && near.d < st.radius + PLAYER.radius + 6) {
       this.damagePlayer(near.p, st.damage * (z.elite ? 1.4 : 1));
+      this.bite(near.p, z);
       this.injure(near.p, z.type === 'brute' ? 0.35 : 0, st.damage >= 10 ? 0.2 : 0.08);
       z.attackCd = st.attackInterval;
       z.atk++;
@@ -5540,6 +5641,12 @@ export class HostSimulation {
       }
     }
     const killer = this.players.find((p) => p.id === owner);
+    // 治療薬の検体：精鋭は必ず、酸を吐く者はときどき（研究施設を知ってから）
+    if (this.cure.lab && !this.cure.made && (z.elite || (z.type === 'spitter' && Math.random() < 0.25) || z.type === 'titan')) {
+      const bag = this.groundBag(z.x, z.y);
+      const c = bag && this.contents.get(bag.id);
+      if (c) addItem(c, 'sample', z.type === 'titan' ? 2 : 1);
+    }
     if (this.world.zones.length) {
       const nz = zoneAt(this.world.zones, Math.floor(z.x / TILE), Math.floor(z.y / TILE), 'nest');
       if (nz) nz.kills = (nz.kills ?? 0) + 1;

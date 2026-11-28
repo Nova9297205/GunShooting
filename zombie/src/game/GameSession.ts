@@ -623,6 +623,7 @@ export class GameSession {
       npcs: L.npcs,
       trader: L.trader,
       wz: L.wz,
+      cure: L.cure,
       rep: L.rep,
       raid: L.raid,
       survivors: L.survivors,
@@ -1326,6 +1327,7 @@ export class GameSession {
         else if (ob.kind === 'lever') h = '[F] レバーを引く（離れたもう 1 つのレバーと 3 秒以内に — 仲間と同時に）';
         else if ((this.prevView?.locks ?? []).includes(ob.id)) h = '[F] シャッター：仲間と 2 つのレバーを同時に引く／ひとりなら工具セット（20 秒）かバール（8 秒・大きな音）で鍵を壊す';
         else if (ob.kind === 'radio' && this.prevView?.raid?.stage === 'demand') h = `[F] 略奪者に 💰${this.prevView.raid.amount} を払う（所持 💰${me.coin ?? 0}）— 払えば今日の襲撃はない`;
+        else if (ob.kind === 'radio' && countItem(me.bag, 'cure') > 0) h = '[F] 治療薬の製法を無線で世界へ送信する（エンディング）';
         else if (ob.kind === 'radio' && countItem(me.bag, 'intel') > 0) h = '[F] 軍の機密書類を軍の残党に渡す（信頼 +15／枚）';
         else if (ob.kind === 'radio') {
           const ready = (this.prevView?.jobs ?? []).some((j) => !j.done && j.kind === 'fetch' && (j.have ?? 0) >= (j.need ?? 1));

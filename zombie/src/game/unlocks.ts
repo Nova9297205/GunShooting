@@ -13,6 +13,8 @@ export interface LifeStats {
   rescues: number;
   rescuesEndless: number;
   rescuesWithMods: number;
+  /** 治療薬のエンディング（救助とは別の記録） */
+  cures: number;
 }
 
 export interface Unlock {
@@ -57,7 +59,7 @@ export const UNLOCKS: Unlock[] = [
 const STATS_KEY = 'dn2d.life';
 
 export function emptyStats(): LifeStats {
-  return { runs: 0, bestDay: 0, kills: 0, titans: 0, notes: 0, rescues: 0, rescuesEndless: 0, rescuesWithMods: 0 };
+  return { runs: 0, bestDay: 0, kills: 0, titans: 0, notes: 0, rescues: 0, rescuesEndless: 0, rescuesWithMods: 0, cures: 0 };
 }
 
 export function loadStats(): LifeStats {
@@ -83,7 +85,7 @@ export function isUnlocked(kind: Unlock['kind'], ref: string, s: LifeStats = loa
 }
 
 /** 1 回の結果を足して保存し、新しく解放された物を返す */
-export function recordRun(r: { day: number; kills: number; titans: number; notes: number; won: boolean; run?: string; mods?: string[] }): Unlock[] {
+export function recordRun(r: { day: number; kills: number; titans: number; notes: number; won: boolean; cured?: boolean; run?: string; mods?: string[] }): Unlock[] {
   const before = loadStats();
   const was = unlockedIds(before);
   const s: LifeStats = {
@@ -95,6 +97,7 @@ export function recordRun(r: { day: number; kills: number; titans: number; notes
     rescues: before.rescues + (r.won ? 1 : 0),
     rescuesEndless: before.rescuesEndless + (r.won && r.run === 'endless' ? 1 : 0),
     rescuesWithMods: before.rescuesWithMods + (r.won && (r.mods?.length ?? 0) > 0 ? 1 : 0),
+    cures: before.cures + (r.cured ? 1 : 0),
   };
   try {
     localStorage.setItem(STATS_KEY, JSON.stringify(s));

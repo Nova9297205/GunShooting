@@ -43,6 +43,10 @@ export type ItemId =
   | 'dmr'
   | 'valuables'
   | 'antitox'
+  | 'abx'
+  | 'sample'
+  | 'labdata'
+  | 'cure'
   | 'herbs'
   | 'intel'
   | 'water'
@@ -154,6 +158,10 @@ export const ITEMS: Record<ItemId, ItemDef> = {
   water: D('water', 'きれいな水', 6, 'mat', 2, 0, '雨水タンクに貯まる。かまどで料理に使う'),
   stew: D('stew', '温かいシチュー', 3, 'food', 14, 1, '空腹 +60・HP +20・6分間「休息済み」（かまどで作る）'),
   tea: D('tea', 'ハーブティー', 4, 'food', 8, 1, '汚染度 -30・HP +8・2分間「休息済み」（かまどで作る）'),
+  abx: D('abx', '抗生物質', 3, 'med', 30, 2, '感染 -45・しばらく感染が進まない（病院で見つかる。薬品2・薬草2で作れる）'),
+  sample: D('sample', '感染体の検体', 5, 'misc', 20, 2, '精鋭・巨像・酸を吐く者から採れる。治療薬の材料'),
+  labdata: D('labdata', '研究データ', 1, 'misc', 0, 3, '研究施設で見つかる治療薬の製法。作業台で治療薬を作るのに要る'),
+  cure: D('cure', '治療薬', 1, 'misc', 0, 3, '完成した治療薬。拠点の無線で [F] — 製法を世界へ送信すると、もう 1 つのエンディング'),
   intel: D('intel', '軍の機密書類', 5, 'misc', 90, 3, '軍用地でしか手に入らない。持ち帰ると評価が大きく上がる'),
 };
 
@@ -224,7 +232,7 @@ const KG: Partial<Record<ItemId, number>> = {
   scrap: 0.35, cloth: 0.12, gunpowder: 0.15, parts: 0.3, chem: 0.3, electronics: 0.2, tools: 1.2, fuel: 3,
   scope: 0.3, holo: 0.2, suppressor: 0.35, extmag: 0.25, grip: 0.2,
   pistol: 0.9, smg: 2.4, rifle: 3.6, shotgun: 3.4, hunting: 3.3, dmr: 4.3,
-  valuables: 0.1, intel: 0.1, upkit: 1.0, pipebomb: 0.8, decoy: 0.4, salve: 0.1, painkiller: 0.1, coat: 1.6, pack1: 0.5, pack2: 1.2, pack3: 1.8,
+  valuables: 0.1, intel: 0.1, abx: 0.1, sample: 0.3, labdata: 0.2, cure: 0.3, upkit: 1.0, pipebomb: 0.8, decoy: 0.4, salve: 0.1, painkiller: 0.1, coat: 1.6, pack1: 0.5, pack2: 1.2, pack3: 1.8,
 };
 export function unitKg(id: ItemId): number {
   return KG[id] ?? 0.3;

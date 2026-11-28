@@ -103,7 +103,7 @@ function renderProfile(): void {
   const recs = loadRecords().slice(0, 3);
   const recHtml = recs.length
     ? `<div class="pb-recs"><span>戦績 TOP3</span>${recs
-        .map((r, i) => `<div class="pb-rec"><i>${i + 1}</i>${r.won ? '🚁 救助 ' : ''}DAY ${r.day}・${r.score ? `${r.score}点` : `撃破 ${r.kills}`}${r.mods?.length ? `（変化${r.mods.length}）` : ''}<small>${r.mode === 'solo' ? 'ソロ' : `${r.players}人`}・${new Date(r.at).toLocaleDateString()}</small></div>`)
+        .map((r, i) => `<div class="pb-rec"><i>${i + 1}</i>${r.ending === 'cure' ? '💉 治療薬 ' : r.won ? '🚁 救助 ' : ''}DAY ${r.day}・${r.score ? `${r.score}点` : `撃破 ${r.kills}`}${r.mods?.length ? `（変化${r.mods.length}）` : ''}<small>${r.mode === 'solo' ? 'ソロ' : `${r.players}人`}・${new Date(r.at).toLocaleDateString()}</small></div>`)
         .join('')}</div>`
     : '';
   box.innerHTML = `<div class="pb-title"><span>保存済みの記録</span><span>最長生存 <b>${prof.bestDay}</b> 日 ・ 持ち帰り総額 <b>${prof.banked}</b></span></div>${SKILLS.map(
@@ -397,9 +397,12 @@ function showResult(r: GameResult): void {
   if (r.won) audio.victory();
   else audio.gameOver();
   const head = $('result-head');
-  head.textContent = r.won ? 'RESCUED' : 'K.I.A.';
+  const cured = r.ending === 'cure';
+  head.textContent = cured ? 'CURED' : r.won ? 'RESCUED' : 'K.I.A.';
   head.classList.toggle('won', !!r.won);
-  $('result-sub').textContent = r.won
+  $('result-sub').textContent = cured
+    ? `治療薬の製法を世界へ送った！（${r.run === 'd30' ? '30日モード' : '期限なしモード'}・DAY ${r.day}・手記 ${r.notes ?? 0}/24）`
+    : r.won
     ? `救助ヘリで脱出した！（${r.run === 'd30' ? '30日モード' : '期限なしモード'}・DAY ${r.day}・手記 ${r.notes ?? 0}/24）`
     : r.run === 'd30'
       ? `救助まで あと ${Math.max(0, 30 - r.day)} 日だった・手記 ${r.notes ?? 0}/24`
@@ -419,10 +422,10 @@ function showResult(r: GameResult): void {
     prof.banked += mine.value;
     saveProfile(prof);
     // 戦績（上位10件）に追加
-    const { rank, best } = addRecord({ at: Date.now(), name: mine.name, day: r.day, kills: mine.kills, value: mine.value, mode, players: r.players.length, won: r.won, run: r.run, notes: r.notes, score: r.score, mods: r.mods });
+    const { rank, best } = addRecord({ at: Date.now(), name: mine.name, day: r.day, kills: mine.kills, value: mine.value, mode, players: r.players.length, won: r.won, ...(cured ? { ending: 'cure' as const } : {}), run: r.run, notes: r.notes, score: r.score, mods: r.mods });
     $('result-record').textContent = best ? '★ 自己ベスト更新！' : rank <= 10 ? `戦績 ${rank} 位` : '';
     // 解放要素：通算の記録に足して、新しく解放された物を知らせる
-    const fresh = recordRun({ day: r.day, kills: mine.kills, titans: r.titans ?? 0, notes: r.notes ?? 0, won: !!r.won, run: r.run, mods: r.mods });
+    const fresh = recordRun({ day: r.day, kills: mine.kills, titans: r.titans ?? 0, notes: r.notes ?? 0, won: !!r.won && !cured, cured, run: r.run, mods: r.mods });
     if (fresh.length) $('result-record').textContent += `　🔓 解放：${fresh.map((u) => u.name).join('・')}`;
     renderJobs();
     renderStart();

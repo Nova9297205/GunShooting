@@ -41,7 +41,7 @@ export function traderStock(day: number, rnd: () => number = Math.random, rep = 
   addItem(c, 'shells', 16);
   addItem(c, pick(['ammo9ap', 'ammo762ap', 'slug'] as ItemId[]), 12);
   addItem(c, 'medkit', 2);
-  addItem(c, pick(['stim', 'antitox'] as ItemId[]), 1);
+  addItem(c, pick(['stim', 'antitox', 'abx'] as ItemId[]), 1);
   addItem(c, 'mre', 2);
   addItem(c, pick(['tools', 'electronics', 'parts'] as ItemId[]), 2);
   addItem(c, 'upkit', 1 + late);

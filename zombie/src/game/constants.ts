@@ -277,6 +277,8 @@ export const RECIPES: Recipe[] = [
   { id: 'pack2', name: '登山リュック', desc: '背負うとバッグ +6マス・+13kg', bench: true, lv: 2, cost: { cloth: 9, scrap: 4, parts: 1 }, out: { id: 'pack2', n: 1 } },
   { id: 'coat', name: '防寒コート', desc: '持っているだけで雨・夜の冷えが半分に', bench: true, cost: { cloth: 6, scrap: 1 }, out: { id: 'coat', n: 1 } },
   { id: 'stew', name: '温かいシチュー', desc: '空腹 +60・HP +20・6分間 休息済み', bench: false, station: 'stove', cost: { water: 1, can: 1, herbs: 1 }, out: { id: 'stew', n: 1 } },
+  { id: 'abx', name: '抗生物質', desc: '感染 -45・しばらく感染が進まない', bench: true, cost: { chem: 2, herbs: 2 }, out: { id: 'abx', n: 1 } },
+  { id: 'cure', name: '治療薬', desc: '研究データ・検体 3 から治療薬を作る（無線で送信するともう 1 つのエンディング）', bench: true, cost: { labdata: 1, sample: 3, chem: 3, abx: 1 }, out: { id: 'cure', n: 1 } },
   { id: 'tea', name: 'ハーブティー', desc: '汚染度 -30・HP +8・2分間 休息済み', bench: false, station: 'stove', cost: { water: 1, herbs: 1 }, out: { id: 'tea', n: 1 } },
   { id: 'tools', name: '工具セット', desc: '拠点強化の素材', bench: true, lv: 3, cost: { scrap: 10, parts: 2 }, out: { id: 'tools', n: 1 } },
 ];
