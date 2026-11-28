@@ -107,6 +107,7 @@ import { TUT_ALL, TUT_BUILD, TUT_CRAFT, TUT_DANGER, TUT_DRIVE, TUT_EVERY, TUT_HO
 import { ACHVS, emptyRun, type RunStats } from './achievements';
 import { ASK_ITEMS, makePerson, moraleMorning, moraleMul, type Person, TRAIT_NAME } from './people';
 import { buildUnderground, isUnderId, type UnderLink } from './underground';
+import { buildUpstairs, isUpperId } from './upstairs';
 import { clampRep, type Rep, raidChance, START_REP, tribute } from './factions';
 import { buyLot, buyPrice, sellPrice, TRADE_ID, traderDay, traderStock } from './trade';
 import { BUILD_ID_START, type DistrictKind, districtAt, directionName, EDGE_BAND, edgeDistance, generateWorld, type Location, locationAt, objIsSolid, tierAtDistance, TileWorld, type WZone, zoneAt } from './world';
@@ -507,6 +508,12 @@ export class HostSimulation {
     const gen = generateWorld(seed);
     this.world = new TileWorld<SimObj>(gen.terrain);
     for (const o of gen.objs) this.world.setObj({ ...o, regrowT: 0 });
+    this.world.locations = gen.locations;
+    this.world.buildings = gen.buildings;
+    this.world.landmarks = gen.landmarks;
+    this.world.districts = gen.districts;
+    this.world.features = gen.features;
+    this.world.vec = gen.vec;
     // 地下：シードから同じ形（ゲストも作る）。地上にマンホール・駅の階段を置く
     {
       const ug = buildUnderground(seed, this.world as unknown as TileWorld);
@@ -514,13 +521,11 @@ export class HostSimulation {
       for (const o of this.under.objects.values()) o.regrowT = 0;
       for (const t of ug.tops) this.world.setObj({ ...t, regrowT: 0 });
       this.ulinks = ug.links;
+      const up = buildUpstairs(seed, this.world as unknown as TileWorld);
+      this.upper = up.world as unknown as TileWorld<SimObj>;
+      for (const o of this.upper.objects.values()) o.regrowT = 0;
+      for (const t of up.tops) this.world.setObj({ ...t, regrowT: 0 });
     }
-    this.world.locations = gen.locations;
-    this.world.buildings = gen.buildings;
-    this.world.landmarks = gen.landmarks;
-    this.world.districts = gen.districts;
-    this.world.features = gen.features;
-    this.world.vec = gen.vec;
     this.cycleT = ((START_MINUTE - 360) * DAY_SECONDS) / 840;
 
     const cx = (CAMPFIRE_TILE.x + 0.5) * TILE;
@@ -818,6 +823,7 @@ export class HostSimulation {
     }
     for (const o of data.objs) {
       if (isUnderId(o.id) && sim.under.objects.has(o.id)) sim.under.setObj({ ...o });
+      else if (isUpperId(o.id) && sim.upper.objects.has(o.id)) sim.upper.setObj({ ...o });
       else sim.world.setObj({ ...o });
       sim.everChanged.add(o.id);
     }
@@ -1072,7 +1078,7 @@ export class HostSimulation {
         kills: p.kills,
         ...(p.coin ? { coin: p.coin } : {}),
         ...(p.inf ? { inf: Math.round(p.inf) } : {}),
-        ...(p.layer ? { layer: 1 } : {}),
+        ...(p.layer ? { layer: p.layer } : {}),
         searchId: p.search ? p.search.cid : 0,
         searchP: p.search ? r2(p.search.t / p.search.dur) : 0,
         viewing: p.viewing,
@@ -1112,7 +1118,7 @@ export class HostSimulation {
         ...(z.tele ? { tele: z.tele } : {}),
         ...(z.trait ? { trait: z.trait } : {}),
       })),
-      bullets: this.bullets.map((b) => ({ id: b.id, owner: b.owner, x: r1(b.x), y: r1(b.y), vx: Math.round(b.vx), vy: Math.round(b.vy), ...(b.layer ? { l: 1 } : {}) })),
+      bullets: this.bullets.map((b) => ({ id: b.id, owner: b.owner, x: r1(b.x), y: r1(b.y), vx: Math.round(b.vx), vy: Math.round(b.vy), ...(b.layer ? { l: b.layer } : {}) })),
     };
   }
 
@@ -1566,7 +1572,7 @@ export class HostSimulation {
     const deep = tierAtDistance(Math.hypot(tx - BASE_TX, ty - BASE_TY)) >= 4 ? 0.5 : 0;
     // 外縁に近づくほど急激に上がる（地図の端の手前で自然に引き返すことになる）
     // 地下：下水のガスで汚染が上がる（水路の上ほど強い。地下鉄の線路はましだが、抜けはしない）
-    const gas = p.layer ? (this.under.terrainAt(tx, ty) === T_SHALLOW ? 1.2 : this.under.terrainAt(tx, ty) === T_FLOOR ? 0.1 : 0.4) : 0;
+    const gas = p.layer === 1 ? (this.under.terrainAt(tx, ty) === T_SHALLOW ? 1.2 : this.under.terrainAt(tx, ty) === T_FLOOR ? 0.1 : 0.4) : 0;
     const rate = p.layer ? gas : band * band * 34 + band * 4 + deep + (loc?.hot ? 2.2 : 0);
     if (rate > 0.05) p.tox = Math.min(100, p.tox + rate * dt);
     else p.tox = Math.max(0, p.tox - (inBase(p.x, p.y) ? 14 : 3) * dt);
@@ -1653,7 +1659,7 @@ export class HostSimulation {
           ap: w.armorPierce,
           hit: [],
           dead: false,
-          ...(p.layer ? { layer: 1 } : {}),
+          ...(p.layer ? { layer: p.layer } : {}),
         });
       }
       // 反動：連射するほどばらつきが増える（グリップ・スキルで軽減）
@@ -2776,15 +2782,17 @@ export class HostSimulation {
   }
   /** 地下（下水道・地下鉄）の地図と出入口 */
   under!: TileWorld<SimObj>;
+  /** 建物の 2 階 */
+  upper!: TileWorld<SimObj>;
   ulinks: UnderLink[] = [];
   /** 地下で出した音は地上に届かない（そのプレイヤーの処理中だけ立てる） */
   private quiet = false;
   worldOf(p: { layer?: number }): TileWorld<SimObj> {
-    return p.layer ? this.under : this.world;
+    return p.layer === 1 ? this.under : p.layer === 2 ? this.upper : this.world;
   }
   /** 地上・地下どちらのオブジェクトでも ID で引く */
   objGet(id: number): SimObj | undefined {
-    return this.world.objects.get(id) ?? (isUnderId(id) ? this.under.objects.get(id) : undefined);
+    return this.world.objects.get(id) ?? (isUnderId(id) ? this.under.objects.get(id) : isUpperId(id) ? this.upper.objects.get(id) : undefined);
   }
   /** マンホール・駅の階段・はしご：地上と地下を行き来する */
   private useHatch(p: SimPlayer): boolean {
@@ -2795,8 +2803,20 @@ export class HostSimulation {
     for (let y = ty - 1; y <= ty + 1; y++)
       for (let x = tx - 1; x <= tx + 1; x++) {
         const o = W.objAt(x, y);
-        if (!o || (o.kind !== 'manhole' && o.kind !== 'stairs' && o.kind !== 'ladder')) continue;
+        if (!o || (o.kind !== 'manhole' && o.kind !== 'stairs' && o.kind !== 'ladder' && o.kind !== 'upstairs' && o.kind !== 'downstairs')) continue;
         if (Math.hypot((x + 0.5) * TILE - p.x, (y + 0.5) * TILE - p.y) > 56) continue;
+        if (o.kind === 'upstairs' || o.kind === 'downstairs') {
+          const up = o.kind === 'upstairs';
+          if (up) p.layer = 2;
+          else delete p.layer;
+          p.x = (x + 0.5) * TILE;
+          p.y = (y + 0.5) * TILE;
+          p.viewing = 0;
+          p.storage = 0;
+          p.search = null;
+          this.pop(p, up ? '2 階へ上がった — 感染体は階段を上がってこない' : '1 階へ下りた', '#e0cfa8');
+          return true;
+        }
         const down = !p.layer;
         p.layer = down ? 1 : 0;
         if (!p.layer) delete p.layer;
@@ -3975,6 +3995,7 @@ export class HostSimulation {
     if (!this.contents.has(o.id)) {
       const c = this.rollLoot(o);
       // 地下の箱：誰にも漁られていないので良い物が出やすい
+      if (isUpperId(o.id)) this.rareDrop(c, this.tierAt(o.tx, o.ty) + 1, 2);
       if (isUnderId(o.id)) {
         this.rareDrop(c, 4, 3);
         if (Math.random() < 0.5) {
@@ -5897,7 +5918,7 @@ export class HostSimulation {
           b.dead = true;
           break;
         }
-        const BW = b.layer ? this.under : this.world;
+        const BW = b.layer === 1 ? this.under : b.layer === 2 ? this.upper : this.world;
         if (BW.blocksBullet(Math.floor(b.x / TILE), Math.floor(b.y / TILE))) {
           b.dead = true;
           // ドラム缶は撃つと爆発する

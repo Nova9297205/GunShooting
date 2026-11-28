@@ -157,6 +157,20 @@ export class VectorArt implements ArtSet {
       ctx.stroke();
       return true;
     }
+    if (o.kind === 'upstairs' || o.kind === 'downstairs') {
+      ctx.fillStyle = 'rgba(0,0,0,0.25)';
+      ctx.fillRect(x + 3, y + 3, TILE - 6, TILE - 6);
+      for (let k = 0; k < 5; k++) {
+        const sh = o.kind === 'upstairs' ? 0.55 + k * 0.09 : 0.95 - k * 0.09;
+        ctx.fillStyle = `rgba(${Math.round(150 * sh)},${Math.round(130 * sh)},${Math.round(100 * sh)},1)`;
+        ctx.fillRect(x + 6, y + 6 + k * 6, TILE - 12, 5);
+      }
+      ctx.fillStyle = '#e0cfa8';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(o.kind === 'upstairs' ? '▲' : '▼', cx, y + 2);
+      return true;
+    }
     if (o.kind === 'stairs' || o.kind === 'ladder') {
       ctx.fillStyle = o.kind === 'stairs' ? '#1c1e22' : 'rgba(10,10,12,0.8)';
       ctx.fillRect(x + 4, y + 4, TILE - 8, TILE - 8);

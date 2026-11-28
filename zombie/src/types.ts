@@ -38,6 +38,9 @@ export type ObjKind =
   | 'manhole'
   | 'stairs'
   | 'ladder'
+  // 何階もある建物の階段（1 階の上り・2 階の下り）
+  | 'upstairs'
+  | 'downstairs'
   | 'gen'
   | 'flood'
   | 'alarm'
@@ -164,7 +167,7 @@ export interface PlayerSnap extends MoveBody {
   job?: string;
   /** 交易の所持金 */
   coin?: number;
-  /** 1 = 地下（下水道・地下鉄）にいる */
+  /** 1 = 地下（下水道・地下鉄）、2 = 建物の 2 階にいる */
   layer?: number;
   /** 感染（0〜100）と、抗生物質で進まない残り秒 */
   inf?: number;

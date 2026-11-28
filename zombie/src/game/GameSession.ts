@@ -6,6 +6,7 @@
 //           他プレイヤー・ゾンビ・弾はスナップショット間を線形補間して描画
 // ============================================================
 import { buildUnderground, isUnderId } from './underground';
+import { buildUpstairs, isUpperId } from './upstairs';
 import { TRADE_ID } from './trade';
 import { ACHVS, CODEX, markAchv, markCodex } from './achievements';
 import { isTouchDevice, TouchControls } from '../ui/TouchControls';
@@ -80,24 +81,30 @@ export class GameSession {
   /** 地上と地下の地図。world は自分のいる方 */
   private surface!: TileWorld;
   private under!: TileWorld;
+  private upper!: TileWorld;
   private layer = 0;
   private get world(): TileWorld {
-    return this.layer ? this.under : this.surface;
+    return this.layer === 1 ? this.under : this.layer === 2 ? this.upper : this.surface;
   }
   private srend!: Renderer;
   private urend: Renderer | null = null;
+  private hrend: Renderer | null = null;
   /** 自分が地上・地下のどちらにいるかで、地図と描画を切り替える */
   private syncLayer(): void {
     const id = this.o.localId;
     const l = (this.sim ? this.sim.players.find((p) => p.id === id)?.layer : this.latest?.players.find((p) => p.id === id)?.layer) ?? 0;
     if (l === this.layer) return;
     this.layer = l;
-    if (l && !this.urend) {
+    if (l === 1 && !this.urend) {
       this.urend = new Renderer(this.o.canvas, this.under, this.o.root ?? null);
       this.urend.underground = true;
       this.urend.hooks = this.srend.hooks;
     }
-    this.renderer = l ? this.urend! : this.srend;
+    if (l === 2 && !this.hrend) {
+      this.hrend = new Renderer(this.o.canvas, this.upper, this.o.root ?? null);
+      this.hrend.hooks = this.srend.hooks;
+    }
+    this.renderer = l === 1 ? this.urend! : l === 2 ? this.hrend! : this.srend;
     this.renderer.resize();
   }
   private running = false;
@@ -175,6 +182,7 @@ export class GameSession {
     if (this.sim) {
       this.surface = this.sim.world;
       this.under = this.sim.under as unknown as TileWorld;
+      this.upper = this.sim.upper as unknown as TileWorld;
     } else {
       // ゲストもシードから同じ世界（地形・建物・オブジェクト）を再生成し、ホストからは変化分だけ受け取る
       const gen = generateTerrain(o.info.seed);
@@ -189,6 +197,9 @@ export class GameSession {
       const ug = buildUnderground(o.info.seed, this.surface);
       this.under = ug.world;
       for (const t of ug.tops) this.surface.setObj({ ...t });
+      const up = buildUpstairs(o.info.seed, this.surface);
+      this.upper = up.world;
+      for (const t of up.tops) this.surface.setObj({ ...t });
       for (const ob of o.info.objs) this.putObj(ob);
       for (const id of o.info.removed ?? []) this.surface.removeObj(id);
     }
@@ -433,6 +444,7 @@ export class GameSession {
   /** 変化したオブジェクトを、地上か地下の地図へ */
   private putObj(ob: ObjSnap): void {
     if (isUnderId(ob.id) && this.under.objects.has(ob.id)) this.under.setObj({ ...ob });
+    else if (isUpperId(ob.id) && this.upper.objects.has(ob.id)) this.upper.setObj({ ...ob });
     else this.surface.setObj({ ...ob });
   }
 
@@ -925,7 +937,7 @@ export class GameSession {
     this.padifyPanels();
     // 地下にいる間は、地下にいる人だけ。地上の感染体・車・天気は見えない
     const rview: ViewState = this.layer
-      ? { ...view, players: view.players.filter((p) => p.layer), zombies: [], vehicles: [], npcs: undefined, trader: undefined, wz: undefined, weather: 'clear', bullets: view.bullets.filter((b) => b.l) }
+      ? { ...view, players: view.players.filter((p) => (p.layer ?? 0) === this.layer), zombies: [], vehicles: [], npcs: undefined, trader: undefined, wz: undefined, weather: this.layer === 1 ? 'clear' : view.weather, bullets: view.bullets.filter((b) => (b.l ?? 0) === this.layer) }
       : { ...view, players: view.players.filter((p) => !p.layer), bullets: view.bullets.filter((b) => !b.l) };
     this.renderer.render(rview, {
       localId,
@@ -1061,7 +1073,7 @@ export class GameSession {
       this.autoOpened = false;
       this.invPanel.toggle(false, true);
     }
-    const ob = me.viewing ? this.surface.objects.get(me.viewing) ?? this.under.objects.get(me.viewing) : undefined;
+    const ob = me.viewing ? this.surface.objects.get(me.viewing) ?? this.under.objects.get(me.viewing) ?? this.upper.objects.get(me.viewing) : undefined;
     this.invPanel.update({
       me,
       cont: me.viewing && view.cont[me.viewing] ? { id: me.viewing, name: me.viewing === TRADE_ID ? '商人の一団' : me.viewing >= VEHICLE.trunkBase ? '車のトランク' : (CONTAINER_NAMES[ob?.kind ?? 'bag'] ?? '入れ物'), slots: view.cont[me.viewing] } : null,
@@ -1337,6 +1349,8 @@ export class GameSession {
           if (h.kind === 'manhole') return '[F] マンホールから下水道へ降りる（暗い・汚染が上がる・近道と手つかずの物資）';
           if (h.kind === 'stairs') return '[F] 地下鉄の駅へ降りる（線路は遠くまで続く・川の下も通れる）';
           if (h.kind === 'ladder') return '[F] はしごを登って地上へ出る';
+          if (h.kind === 'upstairs') return '[F] 階段で 2 階へ上がる（感染体は上がってこない）';
+          if (h.kind === 'downstairs') return '[F] 階段で 1 階へ下りる';
         }
     }
     if (npc && me.veh === undefined) return npc.follow === me.id ? '[F] ここで待たせる' : '[F] 生存者に声をかける（ついてくる。拠点まで連れて帰ると、毎朝物資を作ってくれる）';
