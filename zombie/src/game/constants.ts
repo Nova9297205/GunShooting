@@ -250,6 +250,8 @@ export interface Recipe {
   lv?: number;
   /** 作業台ではなく、拠点のかまどの近くで作る（料理） */
   station?: 'stove';
+  /** 設計図で覚えるレシピ（1〜3 = 研究の段階）。覚えるまで作れない */
+  bp?: number;
 }
 
 /** クラフトレシピ（素材はバックパックから消費し、完成品はバックパックへ） */
@@ -286,7 +288,32 @@ export const RECIPES: Recipe[] = [
   { id: 'cure', name: '治療薬', desc: '研究データ・検体 3 から治療薬を作る（無線で送信するともう 1 つのエンディング）', bench: true, cost: { labdata: 1, sample: 3, chem: 3, abx: 1 }, out: { id: 'cure', n: 1 } },
   { id: 'tea', name: 'ハーブティー', desc: '汚染度 -30・HP +8・2分間 休息済み', bench: false, station: 'stove', cost: { water: 1, herbs: 1 }, out: { id: 'tea', n: 1 } },
   { id: 'tools', name: '工具セット', desc: '拠点強化の素材', bench: true, lv: 3, cost: { scrap: 10, parts: 2 }, out: { id: 'tools', n: 1 } },
+  // ---- 設計図（研究）：段階 1 → 3 つ覚えると段階 2 → 3 つ覚えると段階 3 ----
+  { id: 'bp-ammo9', name: '9mm弾 ×30（量産）', desc: '設計図：同じ素材で 2 倍の弾', bench: true, bp: 1, cost: { gunpowder: 1, scrap: 1 }, out: { id: 'ammo9', n: 30 } },
+  { id: 'bp-shells', name: '12ゲージ散弾 ×12', desc: '設計図：ショットガンの弾', bench: true, bp: 1, cost: { gunpowder: 1, scrap: 2 }, out: { id: 'shells', n: 12 } },
+  { id: 'bp-medkit', name: '救急キット（簡易）', desc: '設計図：包帯なしで救急キット', bench: true, bp: 1, cost: { cloth: 3, chem: 1 }, out: { id: 'medkit', n: 1 } },
+  { id: 'bp-decoy', name: 'おとり時計', desc: '設計図：投げると 10 秒鳴り続ける', bench: true, bp: 1, cost: { electronics: 1, scrap: 1 }, out: { id: 'decoy', n: 1 } },
+  { id: 'bp-coat', name: '防寒コート', desc: '設計図：冬の冷えを半分に', bench: true, bp: 1, cost: { cloth: 6 }, out: { id: 'coat', n: 1 } },
+  { id: 'bp-antitox', name: '解毒剤', desc: '設計図：汚染度 -60', bench: true, bp: 1, cost: { chem: 2, herbs: 3 }, out: { id: 'antitox', n: 1 } },
+  { id: 'bp-slug', name: 'スラッグ弾 ×8', desc: '設計図：装甲を抜く一粒弾', bench: true, bp: 2, cost: { gunpowder: 2, scrap: 2 }, out: { id: 'slug', n: 8 } },
+  { id: 'bp-pipebomb', name: 'パイプ爆弾', desc: '設計図：投げて 2 秒で爆発', bench: true, bp: 2, cost: { gunpowder: 2, scrap: 2 }, out: { id: 'pipebomb', n: 1 } },
+  { id: 'bp-holo', name: 'ホロサイト（簡易）', desc: '設計図：作業台 Lv1 で作れる', bench: true, bp: 2, cost: { electronics: 1, parts: 1, scrap: 2 }, out: { id: 'holo', n: 1 } },
+  { id: 'bp-pack2', name: '登山リュック', desc: '設計図：バッグ +6 マス', bench: true, bp: 2, cost: { cloth: 8, scrap: 2 }, out: { id: 'pack2', n: 1 } },
+  { id: 'bp-stim', name: '興奮剤', desc: '設計図：スタミナ全快・疲れにくい', bench: true, bp: 2, cost: { chem: 2, electronics: 1 }, out: { id: 'stim', n: 1 } },
+  { id: 'bp-ap762', name: '7.62mm徹甲弾 ×15', desc: '設計図：装甲を無視・2 体まで貫通', bench: true, bp: 2, cost: { gunpowder: 3, scrap: 2, parts: 1 }, out: { id: 'ammo762ap', n: 15 } },
+  { id: 'bp-suppressor', name: 'サプレッサー', desc: '設計図：銃声が約 1/3', bench: true, bp: 3, cost: { parts: 2, scrap: 4 }, out: { id: 'suppressor', n: 1 } },
+  { id: 'bp-scope', name: '4倍スコープ', desc: '設計図：遠くを狙える', bench: true, bp: 3, cost: { electronics: 2, parts: 2 }, out: { id: 'scope', n: 1 } },
+  { id: 'bp-pack3', name: '軍用バックパック', desc: '設計図：バッグ +8 マス', bench: true, bp: 3, cost: { cloth: 12, parts: 2 }, out: { id: 'pack3', n: 1 } },
+  { id: 'bp-upkit', name: '武器強化キット', desc: '設計図：武器の品質を 1 段上げる', bench: true, bp: 3, cost: { parts: 4, tools: 1 }, out: { id: 'upkit', n: 1 } },
+  { id: 'bp-mre', name: '軍用レーション', desc: '設計図：缶詰 2・水 1 から保存食', bench: false, station: 'stove', bp: 3, cost: { can: 2, water: 1 }, out: { id: 'mre', n: 1 } },
 ];
+/** 設計図のレシピ */
+export const BLUEPRINTS = RECIPES.filter((r) => r.bp);
+/** その段階を覚えられるか（前の段階を 3 つ以上覚えている） */
+export function bpTierOpen(tier: number, known: ReadonlySet<string>): boolean {
+  if (tier <= 1) return true;
+  return BLUEPRINTS.filter((r) => r.bp === tier - 1 && known.has(r.id)).length >= 3;
+}
 
 // ---------------- 拠点に建てる物 ----------------
 export type BuildKind = 'woodWall' | 'ironWall' | 'spike' | 'torch' | 'raintank' | 'stove' | 'cot' | 'wbench' | 'sbox' | 'fire' | 'gen' | 'flood' | 'alarm' | 'turret';

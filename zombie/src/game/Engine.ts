@@ -56,6 +56,8 @@ import {
   NIGHT_SECONDS,
   PLAYER,
   RECIPES,
+  BLUEPRINTS,
+  bpTierOpen,
   SAFEHOUSE,
   START_MINUTE,
   T_FENCE,
@@ -764,7 +766,7 @@ export class HostSimulation {
 
   /** 追加の保存項目（拡張用） */
   protected saveExtra(): Record<string, unknown> {
-    return { bcs: this.bcs, bcSeq: this.bcSeq, bcObj: this.bcObj, cure: this.cure, zones: this.world.zones, zoneSeq: this.zoneSeq, people: this.people, morale: this.morale, rep: this.rep, raid: this.raid, trader: this.trader, tstock: this.trader ? this.contents.get(TRADE_ID) : undefined, ach: { run: this.run, got: [...this.achGot], codex: [...this.codexGot] }, titansKilled: this.titansKilled, weekly: this.weekly, mods: [...this.mods], locks: [...this.locks.entries()].map(([k, v]) => [k, v.levers]), survivors: this.survivors, notesRead: this.notesRead, runMode: this.runMode, rescue: this.rescue, rsites: this.rsites, sites: this.sites, siteSeq: this.siteSeq, jobs: this.jobs, jobSeq: this.jobSeq, radioDone: this.radioDone, vehicles: this.vehicles.map((v) => ({ ...v, seats: v.seats.map(() => -1), inp: null, spd: 0 })), vehSeq: this.vehSeq };
+    return { known: [...this.known], bcs: this.bcs, bcSeq: this.bcSeq, bcObj: this.bcObj, cure: this.cure, zones: this.world.zones, zoneSeq: this.zoneSeq, people: this.people, morale: this.morale, rep: this.rep, raid: this.raid, trader: this.trader, tstock: this.trader ? this.contents.get(TRADE_ID) : undefined, ach: { run: this.run, got: [...this.achGot], codex: [...this.codexGot] }, titansKilled: this.titansKilled, weekly: this.weekly, mods: [...this.mods], locks: [...this.locks.entries()].map(([k, v]) => [k, v.levers]), survivors: this.survivors, notesRead: this.notesRead, runMode: this.runMode, rescue: this.rescue, rsites: this.rsites, sites: this.sites, siteSeq: this.siteSeq, jobs: this.jobs, jobSeq: this.jobSeq, radioDone: this.radioDone, vehicles: this.vehicles.map((v) => ({ ...v, seats: v.seats.map(() => -1), inp: null, spd: 0 })), vehSeq: this.vehSeq };
   }
 
   /** セーブから再開：同じシードで世界を作り直し、変化と状態を戻す。ロビーの各スロットに保存された人を割り当てる */
@@ -790,6 +792,7 @@ export class HostSimulation {
     sim.weekly = (data.extra as { weekly?: string } | undefined)?.weekly ?? '';
     sim.titansKilled = (data.extra as { titansKilled?: number } | undefined)?.titansKilled ?? 0;
     {
+      sim.known = new Set((data.extra as { known?: string[] } | undefined)?.known ?? []);
       const bx = data.extra as { bcs?: Broadcast[]; bcSeq?: number; bcObj?: number } | undefined;
       sim.bcs = bx?.bcs ?? [];
       sim.bcSeq = bx?.bcSeq ?? 0;
@@ -1041,6 +1044,7 @@ export class HostSimulation {
       sites: [...this.sites, ...this.rsites].map((x) => ({ id: x.id, kind: x.kind, name: x.name, tx: x.tx, ty: x.ty, crate: x.crate, ...(x.done ? { done: true } : {}) })),
       rescue: this.rescueSnap(),
       rep: this.rep,
+      ...(this.known.size ? { bp: [...this.known] } : {}),
       ...(this.bcs.length ? { bc: this.bcs.slice(-4).map((b) => ({ id: b.id, text: b.text, found: !!b.found, day: b.day })) } : {}),
       ...(this.cure.lab ? { cure: { made: this.cure.made, data: this.cure.made || this.rsites.some((x) => x.kind === 'lab' && x.done), samples: this.players.reduce((a, q) => a + countItem(q.bag, 'sample'), countItem(this.storage.shared, 'sample')) } } : {}),
       ...(this.world.zones.length ? { wz: this.world.zones } : {}),
@@ -1912,6 +1916,7 @@ export class HostSimulation {
         else if (PACKS[s.id]) this.wearPack(p, n(a));
         else if (MELEE_STATS[s.id as MeleeId]) this.equipMelee(p, n(a));
         else if (s.id === 'note') this.readNote(p, n(a));
+        else if (s.id === 'blueprint') this.readBlueprint(p, n(a));
         else if (s.id === 'decoy' || s.id === 'pipebomb') this.throwItem(p, s.id);
         else if (s.id === 'upkit') this.upgradeWeapon(p);
         break;
@@ -2885,6 +2890,27 @@ export class HostSimulation {
       }
     return false;
   }
+  /** 設計図で覚えたレシピ（全員で共有） */
+  known = new Set<string>();
+  /** 設計図を読む：まだ覚えていない、今の段階で覚えられるレシピを 1 つ覚える */
+  private readBlueprint(p: SimPlayer, idx: number): void {
+    const s = p.bag[idx];
+    if (!s || s.id !== 'blueprint') return;
+    const cands = BLUEPRINTS.filter((r) => !this.known.has(r.id) && bpTierOpen(r.bp!, this.known));
+    if (!cands.length) {
+      const left = BLUEPRINTS.filter((r) => !this.known.has(r.id)).length;
+      return this.pop(p, left ? '今の研究では読み解けない（前の段階をもっと覚える）' : 'すべての設計図を覚えている — 商人に売れる', '#c9a85a', 'error');
+    }
+    // 開いている段階のどれか（研究が進むほど上の段階も出る）
+    const r = cands[Math.floor(Math.random() * cands.length)];
+    s.n--;
+    if (s.n <= 0) p.bag[idx] = null;
+    this.known.add(r.id);
+    const n = this.known.size;
+    const next = [2, 3].find((t) => !bpTierOpen(t, new Set([...this.known].filter((k) => k !== r.id))) && bpTierOpen(t, this.known));
+    this.events.push({ k: 'feed', cat: 'up', t: `${p.name} が設計図を読み解いた：${r.name}（研究 ${n}/${BLUEPRINTS.length}・全員が作業台で作れる）${next ? ` — 研究の段階 ${next} が開いた！` : ''}`, c: '#c9e08a', snd: 'level' });
+    this.gainXp(p, 0, 10);
+  }
   /** 謎の放送：手がかりの文と、隠された箱 */
   bcs: Broadcast[] = [];
   private bcSeq = 0;
@@ -3002,6 +3028,7 @@ export class HostSimulation {
         this.changed.add(id);
         const c = emptyBag(8);
         addItem(c, 'upkit', 1);
+        addItem(c, 'blueprint', 1);
         addItem(c, Math.random() < 0.5 ? 'ammo762ap' : 'ammo9ap', 15);
         addItem(c, 'valuables', 2);
         addItem(c, (['stim', 'abx', 'medkit', 'tools'] as ItemId[])[Math.floor(Math.random() * 4)], 1);
@@ -3973,6 +4000,7 @@ export class HostSimulation {
   private craft(p: SimPlayer, id: string): void {
     const r = RECIPES.find((x) => x.id === id);
     if (!r) return;
+    if (r.bp && !this.known.has(r.id)) return this.pop(p, 'まだ設計図を覚えていない', '#c87a6a', 'error');
     if (r.id === 'meleefix') {
       const ms = p.mel ? MELEE_STATS[p.mel.id as MeleeId] : null;
       if (!ms) return this.pop(p, '修理する近接武器を装備していない', '#c87a6a');
@@ -4246,6 +4274,8 @@ export class HostSimulation {
 
   /** レアドロップ：まれに、どの入れ物からも良い物が出る */
   private rareDrop(out: (Slot | null)[], tier: number, mul = 1): void {
+    // 設計図：危険な所ほど見つかりやすい
+    if (Math.random() < (0.012 + tier * 0.01) * mul) addItem(out, 'blueprint', 1);
     if (Math.random() > (0.02 + tier * 0.01) * mul) return;
     const r = Math.random();
     if (r < 0.45) {

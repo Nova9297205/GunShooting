@@ -4,7 +4,7 @@
 //   ・作業台のそばでは弾薬・医療品・アタッチメントの作成、装備中の武器の改造ができる
 //   ・拠点強化は バックパック → 共有倉庫 の順に素材を使う（作業台のそばで）
 // ============================================================
-import { BUILDS, RECIPES, type BuildKind } from '../game/constants';
+import { BLUEPRINTS, bpTierOpen, BUILDS, RECIPES, type BuildKind } from '../game/constants';
 import { ATTACHMENTS, countItem, effectiveStats, ITEMS, type ItemId, isWeapon } from '../game/items';
 import { CROPS, type Facility, FACILITIES } from '../game/progression';
 import type { Slot, StorageState } from '../types';
@@ -17,6 +17,8 @@ export class CraftMenu {
   private list: HTMLElement;
   private benchLabel: HTMLElement;
   private lastKey = '';
+  /** 設計図で覚えたレシピ（覚えていない設計図のレシピは出さない） */
+  known: ReadonlySet<string> = new Set();
   private last: Parameters<CraftMenu['update']> | null = null;
 
   constructor(
@@ -74,7 +76,7 @@ export class CraftMenu {
   update(bag: (Slot | null)[], prim: Slot | null, sec: Slot | null, nearBench: boolean, base: Record<Facility, number> & { crop?: number }, storage: StorageState | null, nearStove = false): void {
     this.last = [bag, prim, sec, nearBench, base, storage, nearStove];
     if (!this.open) return;
-    const key = JSON.stringify([bag, prim, sec, nearBench, nearStove, base, storage?.ver, this.tab]);
+    const key = JSON.stringify([bag, prim, sec, nearBench, nearStove, base, storage?.ver, this.tab, [...this.known]]);
     if (key === this.lastKey) return;
     this.lastKey = key;
     this.benchLabel.textContent = nearBench ? `BENCH Lv${base.bench} ● ONLINE` : 'BENCH OUT OF RANGE ― 包帯のみ作成可';
@@ -82,7 +84,8 @@ export class CraftMenu {
     const have = (m: ItemId) => countItem(bag, m);
     const tabName = { mod: '武器改造', craft: 'クラフト・料理', build: '建設', base: '拠点強化' };
     const stationOk = (r: (typeof RECIPES)[number]) => (r.station === 'stove' ? nearStove : !r.bench || nearBench);
-    const readyCount = RECIPES.filter((r) => !((r.lv ?? 1) > base.bench) && stationOk(r) && (Object.entries(r.cost) as [ItemId, number][]).every(([m, n]) => have(m) >= n)).length;
+    const usable = RECIPES.filter((r) => !r.bp || this.known.has(r.id));
+    const readyCount = usable.filter((r) => !((r.lv ?? 1) > base.bench) && stationOk(r) && (Object.entries(r.cost) as [ItemId, number][]).every(([m, n]) => have(m) >= n)).length;
     const tabs = (['mod', 'craft', 'build', 'base'] as Tab[])
       .map((t) => `<button data-tab="${t}" class="${this.tab === t ? 'on' : ''}">${tabName[t]}${t === 'craft' ? `<small>${readyCount} 作成可</small>` : ''}</button>`)
       .join('');
@@ -108,7 +111,7 @@ export class CraftMenu {
       };
       body = `<p class="note">作業台のそばで付け外し。光学サイト（スコープ／ホロ）はどちらか1つ。外したアタッチメントはバックパックに戻る。</p>${modCard('prim', prim)}${modCard('sec', sec)}`;
     } else if (this.tab === 'craft') {
-      const cards = RECIPES.map((r) => {
+      const cards = usable.map((r) => {
         const cost = Object.entries(r.cost) as [ItemId, number][];
         const enough = cost.every(([m, n]) => have(m) >= n);
         const lvLock = (r.lv ?? 1) > base.bench;
@@ -116,13 +119,15 @@ export class CraftMenu {
         const state = lvLock ? 'locked' : enough && !benchLock ? 'ready' : enough ? '' : 'short';
         const chip = lvLock ? `<span class="chip">🔒 作業台Lv${r.lv}</span>` : benchLock ? `<span class="chip warn">${r.station === 'stove' ? 'かまどへ' : '作業台へ'}</span>` : enough ? '<span class="chip ok">作成可能</span>' : '<span class="chip ng">素材不足</span>';
         return `<div class="ccard ${state}">
-          <div class="c-top"><span class="c-name">${r.name}</span>${chip}</div>
+          <div class="c-top"><span class="c-name">${r.bp ? '📘 ' : ''}${r.name}</span>${chip}</div>
           <p>${r.desc}</p>
           <div class="c-act"><div class="costs">${costChips(cost, have)}</div><button class="btn small ${state === 'ready' ? 'go' : ''}" data-id="${r.id}" ${state === 'ready' ? '' : 'disabled'}>作成</button></div>
         </div>`;
       });
       const mats = (['scrap', 'cloth', 'gunpowder', 'parts', 'chem', 'electronics', 'tools', 'water', 'herbs', 'can'] as ItemId[]).map((m) => `<span class="mat">${ITEMS[m].name}<b>${have(m)}</b></span>`).join('');
-      body = `<div class="mats">${mats}</div><div class="cards">${cards.join('')}</div>`;
+      const tierOf = (t: number) => BLUEPRINTS.filter((r) => r.bp === t);
+      const research = [1, 2, 3].map((t) => `段階${t} ${tierOf(t).filter((r) => this.known.has(r.id)).length}/${tierOf(t).length}${bpTierOpen(t, this.known) ? '' : '🔒'}`).join('・');
+      body = `<p class="note">📘 研究（設計図を [X]/右クリックで読むと覚える・仲間と共有）：${this.known.size}/${BLUEPRINTS.length} ・ ${research}（前の段階を 3 つ覚えると次が開く）</p><div class="mats">${mats}</div><div class="cards">${cards.join('')}</div>`;
     } else if (this.tab === 'build') {
       const shared = storage?.shared ?? [];
       const owned = (m: ItemId) => have(m) + countItem(shared, m);

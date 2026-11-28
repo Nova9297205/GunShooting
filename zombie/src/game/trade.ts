@@ -33,7 +33,7 @@ export function buyLot(s: Slot, rep = 0): { n: number; price: number } {
 
 /** 品ぞろえ：日が進むほど良い物 */
 export function traderStock(day: number, rnd: () => number = Math.random, rep = 0): (Slot | null)[] {
-  const c = emptyBag(14);
+  const c = emptyBag(16);
   const late = day >= 12 ? 1 : 0;
   const pick = <T>(a: T[]) => a[Math.floor(rnd() * a.length)];
   addItem(c, 'ammo9', 40);
@@ -45,6 +45,7 @@ export function traderStock(day: number, rnd: () => number = Math.random, rep = 
   addItem(c, 'mre', 2);
   addItem(c, pick(['tools', 'electronics', 'parts'] as ItemId[]), 2);
   addItem(c, 'upkit', 1 + late);
+  addItem(c, 'blueprint', 1);
   addItem(c, pick(['scope', 'suppressor', 'extmag', 'holo', 'grip'] as ItemId[]), 1);
   addItem(c, pick(['pack2', 'pack3', 'coat', 'fuel'] as ItemId[]), 1);
   const w = pick(late ? (['rifle', 'dmr', 'hunting', 'shotgun'] as ItemId[]) : (['smg', 'shotgun', 'hunting'] as ItemId[]));

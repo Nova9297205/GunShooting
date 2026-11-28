@@ -669,6 +669,7 @@ export class GameSession {
       npcs: L.npcs,
       trader: L.trader,
       wz: L.wz,
+      bp: L.bp,
       bc: L.bc,
       cure: L.cure,
       rep: L.rep,
@@ -919,6 +920,7 @@ export class GameSession {
     const me = view.players.find((p) => p.id === localId);
     if (me) {
       this.syncPanels(me, view);
+      this.craftMenu.known = new Set(view.bp ?? []);
       this.craftMenu.update(me.bag, me.prim, me.sec, this.nearBench(me), view.base, view.storage ?? this.storage, this.nearKind(me, 'stove'));
       this.saveProgress(me, view.day);
     }
