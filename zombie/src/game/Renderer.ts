@@ -3395,7 +3395,7 @@ export class Renderer {
       ctx.textAlign = 'left';
       ctx.font = `bold 11px ${UI}`;
       ctx.fillStyle = j.done ? '#93b77c' : '#e6e1cc';
-      const kindTag = j.kind === 'fetch' ? '回収' : j.kind === 'cache' ? '救援' : '偵察';
+      const kindTag = j.ask !== undefined ? '頼み' : j.kind === 'fetch' ? '回収' : j.kind === 'cache' ? '救援' : '偵察';
       let title = `${j.done ? '✓' : `${i + 1}.`} [${kindTag}] ${j.title.replace(/(から回収|の救援物資|の偵察)$/, '')}`;
       while (ctx.measureText(title).width > pw - 70 && title.length > 4) title = title.slice(0, -2) + '…';
       ctx.fillText(title, x + 10, ry + 8);

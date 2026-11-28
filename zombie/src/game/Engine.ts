@@ -104,6 +104,7 @@ import { NOTES } from './notes';
 import { cleanMods, MODS, type ModId, modMult } from './mods';
 import { TUT_ALL, TUT_BUILD, TUT_CRAFT, TUT_DANGER, TUT_DRIVE, TUT_EVERY, TUT_HORDE, TUT_JOB, TUT_PART, TUT_REWARD, TUT_SEARCH, TUT_SLEEP, TUT_STEPS, TUT_UPGRADE, TUT2_ALL, TUT2_REWARD, TUT2_STEPS } from './tutorial';
 import { ACHVS, emptyRun, type RunStats } from './achievements';
+import { ASK_ITEMS, makePerson, moraleMorning, moraleMul, type Person, TRAIT_NAME } from './people';
 import { clampRep, type Rep, raidChance, START_REP, tribute } from './factions';
 import { buyLot, buyPrice, sellPrice, TRADE_ID, traderDay, traderStock } from './trade';
 import { BUILD_ID_START, type DistrictKind, districtAt, directionName, EDGE_BAND, edgeDistance, generateWorld, type Location, locationAt, objIsSolid, tierAtDistance, TileWorld } from './world';
@@ -745,7 +746,7 @@ export class HostSimulation {
 
   /** 追加の保存項目（拡張用） */
   protected saveExtra(): Record<string, unknown> {
-    return { rep: this.rep, raid: this.raid, trader: this.trader, tstock: this.trader ? this.contents.get(TRADE_ID) : undefined, ach: { run: this.run, got: [...this.achGot], codex: [...this.codexGot] }, titansKilled: this.titansKilled, weekly: this.weekly, mods: [...this.mods], locks: [...this.locks.entries()].map(([k, v]) => [k, v.levers]), survivors: this.survivors, notesRead: this.notesRead, runMode: this.runMode, rescue: this.rescue, rsites: this.rsites, sites: this.sites, siteSeq: this.siteSeq, jobs: this.jobs, jobSeq: this.jobSeq, radioDone: this.radioDone, vehicles: this.vehicles.map((v) => ({ ...v, seats: [-1, -1, -1], inp: null, spd: 0 })), vehSeq: this.vehSeq };
+    return { people: this.people, morale: this.morale, rep: this.rep, raid: this.raid, trader: this.trader, tstock: this.trader ? this.contents.get(TRADE_ID) : undefined, ach: { run: this.run, got: [...this.achGot], codex: [...this.codexGot] }, titansKilled: this.titansKilled, weekly: this.weekly, mods: [...this.mods], locks: [...this.locks.entries()].map(([k, v]) => [k, v.levers]), survivors: this.survivors, notesRead: this.notesRead, runMode: this.runMode, rescue: this.rescue, rsites: this.rsites, sites: this.sites, siteSeq: this.siteSeq, jobs: this.jobs, jobSeq: this.jobSeq, radioDone: this.radioDone, vehicles: this.vehicles.map((v) => ({ ...v, seats: [-1, -1, -1], inp: null, spd: 0 })), vehSeq: this.vehSeq };
   }
 
   /** セーブから再開：同じシードで世界を作り直し、変化と状態を戻す。ロビーの各スロットに保存された人を割り当てる */
@@ -785,6 +786,14 @@ export class HostSimulation {
       sim.codexGot = new Set(ach.codex ?? []);
     }
     sim.survivors = (data.extra as { survivors?: string[] } | undefined)?.survivors ?? [];
+    {
+      const px = data.extra as { people?: Person[]; morale?: number } | undefined;
+      sim.people = px?.people ?? [];
+      // 古いセーブ：生存者に名前・性格を付け直す
+      for (let i = sim.people.length; i < sim.survivors.length; i++) sim.people.push(makePerson(sim.survivors[i], sim.people));
+      sim.people.length = sim.survivors.length;
+      sim.morale = px?.morale ?? 60;
+    }
     const lk = (data.extra as { locks?: [number, number[]][] } | undefined)?.locks;
     if (lk) sim.locks = new Map(lk.map(([k, v]) => [k, { levers: v, pulled: new Map() }]));
     for (const id of data.removed) {
@@ -1003,7 +1012,7 @@ export class HostSimulation {
       ...(this.raid ? { raid: { stage: this.raid.stage, amount: this.raid.amount, t: Math.round(this.raid.t) } } : {}),
       ...(this.trader ? { trader: { x: Math.round(this.trader.x), y: Math.round(this.trader.y) } } : {}),
       ...(this.npcs.length ? { npcs: this.npcs.map((n) => ({ id: n.id, x: Math.round(n.x), y: Math.round(n.y), a: r2(n.a), hp: Math.round(n.hp), role: n.role, follow: n.follow })) } : {}),
-      ...(this.survivors.length ? { survivors: this.survivors } : {}),
+      ...(this.survivors.length ? { survivors: this.survivors, people: this.people, morale: this.morale } : {}),
       ...(this.locks.size ? { locks: [...this.locks.keys()] } : {}),
       ...(this.winter() ? { winter: true } : {}),
       ...(this.mods.size ? { mods: [...this.mods] } : {}),
@@ -1234,6 +1243,7 @@ export class HostSimulation {
         this.hordeWaves = 0;
         this.hordeReward = true;
         this.run.hordes++;
+        this.moraleAdd(5 - 5 * this.people.filter((q) => q.trait === 'nervous').length, '大群の夜を越えた');
         for (const z of this.zombies) z.keep = false;
         for (const p of this.players) {
           if (p.status !== 'alive') continue;
@@ -1274,6 +1284,7 @@ export class HostSimulation {
           this.changed.add(o.id);
         }
       }
+      this.peopleMorning();
       this.hordeReward = false;
       this.powerDown();
       if (this.trader) this.traderLeave();
@@ -1295,6 +1306,7 @@ export class HostSimulation {
       if (sd === this.winterStart())
         this.events.push({ k: 'banner', t: '冬が来た', s: '雪が積もった。外は冷え、食べ物は乏しい。足跡を感染体に追われる', c: '#cfe6ff', snd: 'night' });
       this.newJobs(true);
+      this.peopleAsk();
       this.newSites(true);
       this.dayTip();
       // 次の補給物資の投下時刻
@@ -2708,6 +2720,38 @@ export class HostSimulation {
     for (const p of this.players) if (p.viewing === TRADE_ID) p.viewing = 0;
     this.events.push({ k: 'feed', cat: 'info', t: `商人の一団は去った（次は ${this.rep.m >= 70 ? 2 : 3} 日後）`, c: '#aab4c8' });
   }
+  /** 拠点の生存者（survivors と同じ並び）と士気 */
+  people: Person[] = [];
+  morale = 60;
+  moraleAdd(d: number, why?: string): void {
+    if (!this.people.length) return;
+    const b = this.morale;
+    this.morale = Math.max(0, Math.min(100, Math.round(b + d)));
+    if (why && this.morale !== b) this.events.push({ k: 'feed', cat: 'info', t: `拠点の士気 ${d > 0 ? '+' : ''}${this.morale - b}（${this.morale}）— ${why}`, c: d > 0 ? '#9fd07f' : '#e0a060' });
+  }
+  /** 毎朝：生存者が食べ、性格・相性で士気が変わる */
+  private peopleMorning(): void {
+    if (!this.people.length) return;
+    const box = [...this.world.objects.values()].find((o) => o.kind === 'box');
+    const bc = box ? this.contents.get(box.id) : undefined;
+    const r = moraleMorning(this.people, bc ? [this.storage.shared, bc] : [this.storage.shared], this.winter(), this.morale);
+    this.storage.ver++;
+    this.moraleAdd(r.d);
+    this.events.push({ k: 'feed', cat: r.hungry ? 'danger' : 'info', t: `拠点の生存者 ${this.people.length} 人が朝ごはん（共有倉庫・収納箱から ${r.eaten} 食）— 士気 ${this.morale}${r.why.length ? `：${r.why.join('・')}` : ''}`, c: r.hungry ? '#e0a060' : '#9fd0f0' });
+  }
+  /** 頼みごと：今日の依頼の一覧に入る（無線で報告） */
+  private peopleAsk(): void {
+    if (!this.people.length || Math.random() > 0.5) return;
+    const radio = [...this.world.objects.values()].find((o) => o.kind === 'radio');
+    const baseIdx = this.world.locations.findIndex((l) => l.kind === 'base');
+    if (!radio || baseIdx < 0) return;
+    const who = Math.floor(Math.random() * this.people.length);
+    const pp = this.people[who];
+    const item: ItemId = Math.random() < 0.5 ? pp.like : ASK_ITEMS[Math.floor(Math.random() * ASK_ITEMS.length)];
+    const need = item === 'valuables' || item === 'medkit' || item === 'coat' ? 1 : 2;
+    this.jobs.push({ id: this.jobSeq++, kind: 'fetch', ask: who, title: `${pp.name}（${ROLE_NAME[pp.role] ?? ''}）の頼み：${ITEMS[item].name}×${need}`, desc: '拠点の生存者の頼みごと。無線で渡すと士気が上がり、お礼がもらえる', loc: baseIdx, tx: radio.tx, ty: radio.ty, item, need, tier: 1, dist: 0, day: this.day });
+    this.events.push({ k: 'feed', cat: 'info', t: `${pp.name}（${TRAIT_NAME[pp.trait]}）の頼みごと：「${ITEMS[item].name}を ${need} つ持ってきてくれないか」— 今日の依頼の一覧に入った`, c: '#9fd0f0' });
+  }
   /** 勢力との関係（商人 m・略奪者 r・軍の残党 a） */
   rep: Rep = { ...START_REP };
   private tradeGain = 0;
@@ -2814,7 +2858,10 @@ export class HostSimulation {
   /** 襲撃の終わり：stolen＝奪われた */
   private endRaid(stolen: boolean): void {
     for (const z of this.zombies) if (z.rd) z.dead = true;
-    if (this.raid?.stage === 'coming' && !stolen) this.events.push({ k: 'feed', cat: 'up', t: '略奪者を追い払った', c: '#9fd07f', snd: 'clear' });
+    if (this.raid?.stage === 'coming' && !stolen) {
+      this.events.push({ k: 'feed', cat: 'up', t: '略奪者を追い払った', c: '#9fd07f', snd: 'clear' });
+      this.moraleAdd(5, '略奪者を追い払った');
+    }
     this.raid = null;
   }
   private updateRaid(dt: number): void {
@@ -2846,6 +2893,7 @@ export class HostSimulation {
       }
       this.events.push({ k: 'banner', t: '物資を奪われた', s: got.length ? `略奪者が共有倉庫から ${got.join('・')} を持ち去った` : '共有倉庫は空だった。略奪者は舌打ちして去った', c: '#e0583e', snd: 'alarm' });
       this.repAdd('r', 5);
+      this.moraleAdd(-10 - 5 * this.people.filter((q) => q.trait === 'nervous').length, '物資を奪われた');
       this.endRaid(true);
     }
   }
@@ -3246,6 +3294,15 @@ export class HostSimulation {
 
   private completeJob(j: Job, by: SimPlayer): void {
     j.done = true;
+    if (j.ask !== undefined) {
+      const pp = this.people[j.ask];
+      this.moraleAdd(pp && j.item === pp.like ? 20 : 15, `${pp?.name ?? '生存者'}の頼みを聞いた`);
+      addItem(this.storage.shared, Math.random() < 0.5 ? 'valuables' : 'upkit', 1);
+      this.storage.ver++;
+      for (const p of this.players) if (p.status === 'alive') this.gainXp(p, 3, 15);
+      this.events.push({ k: 'job', t: `頼みごと達成：${j.title}（${by.name}） — お礼は共有倉庫へ` });
+      return;
+    }
     this.repAdd('a', 5);
     this.tutMark(by, TUT_JOB);
     const lvBefore = radioLevel(this.radioDone);
@@ -4375,6 +4432,8 @@ export class HostSimulation {
       if (inBase(n.x, n.y)) {
         n.hp = -999;
         this.survivors.push(n.role);
+        this.people.push(makePerson(n.role, this.people));
+        this.moraleAdd(5);
         this.run.survivors++;
         this.events.push({ k: 'banner', t: '生存者を保護した', s: `${ROLE_NAME[n.role]}が拠点に加わった — 毎朝、収納箱に${ROLE_GIFT[n.role]}を入れてくれる`, c: '#9fd0f0', snd: 'clear' });
         for (const q of this.players) if (q.status === 'alive') this.gainXp(q, 3, 30);
@@ -4985,17 +5044,20 @@ export class HostSimulation {
       if (this.base.garden >= 2) addItem(c, 'mre', 1);
     }
     // 拠点の生存者：毎朝それぞれの役割で物を作ってくれる
-    for (const r of this.survivors) {
-      if (r === 'cook') addItem(c, 'can', 2);
-      else if (r === 'gunsmith') addItem(c, Math.random() < 0.5 ? 'ammo9' : 'ammo762', 15);
+    this.survivors.forEach((r, i) => {
+      // 士気と「働き者」で量が変わる
+      const mul = moraleMul(this.morale) * (this.people[i]?.trait === 'worker' ? 1.3 : 1);
+      const q = (n: number) => Math.max(1, Math.round(n * mul));
+      if (r === 'cook') addItem(c, 'can', q(2));
+      else if (r === 'gunsmith') addItem(c, Math.random() < 0.5 ? 'ammo9' : 'ammo762', q(15));
       else if (r === 'nurse') {
-        addItem(c, 'bandage', 2);
-        if (Math.random() < 0.35) addItem(c, 'medkit', 1);
+        addItem(c, 'bandage', q(2));
+        if (Math.random() < 0.35 * mul) addItem(c, 'medkit', 1);
       } else if (r === 'scav') {
-        addItem(c, 'scrap', 4);
-        addItem(c, 'cloth', 2);
+        addItem(c, 'scrap', q(4));
+        addItem(c, 'cloth', q(2));
       }
-    }
+    });
     // 大群の夜を越えた褒美
     if (this.hordeReward) {
       addItem(c, 'ammo9', 20);

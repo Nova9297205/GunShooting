@@ -7,6 +7,8 @@
 //   マスにカーソルを合わせると右端の詳細欄に種類・効果・数値が出る
 // ============================================================
 import { FACTION_NAME, repEffect, repLabel } from '../game/factions';
+import { moraleLabel, type Trait, TRAIT_DESC, TRAIT_NAME } from '../game/people';
+const PEOPLE_ROLE: Record<string, string> = { cook: '料理人', gunsmith: '銃職人', nurse: '看護師', scav: '回収屋' };
 import { buyLot, buyPrice, sellPrice } from '../game/trade';
 import { MELEE_STATS, type MeleeId } from '../game/constants';
 import { AFFIX_NAMES, ATTACHMENTS, QUALITY, weaponLabel, capacityOf, effectiveStats, ITEMS, type ItemCat, type ItemId, isWeapon, loadKg, slotKg, WEAPON_STATS, type WeaponId } from '../game/items';
@@ -58,6 +60,9 @@ export interface InvContext {
   trade?: boolean;
   /** 勢力との関係 */
   rep?: { m: number; r: number; a: number };
+  /** 拠点の生存者と士気 */
+  people?: { role: string; name: string; trait: string; like: string; foe?: number }[];
+  morale?: number;
   storage: StorageState | null;
   /** 近くにいる仲間（直接手渡しできる） */
   allies: { id: number; name: string }[];
@@ -295,7 +300,7 @@ export class InventoryPanel {
     if (!this.open) return;
     const st = this.storageBox(c);
     if (this.giveTo >= 0 && !c.allies.some((a) => a.id === this.giveTo)) this.giveTo = -1;
-    const key = JSON.stringify([c.trade, c.rep, c.me.coin, c.me.xp, c.me.bag, c.me.prim, c.me.sec, c.me.pack, c.me.mel, c.cont, st, this.tab, c.allies, this.giveTo]);
+    const key = JSON.stringify([c.people, c.morale, c.trade, c.rep, c.me.coin, c.me.xp, c.me.bag, c.me.prim, c.me.sec, c.me.pack, c.me.mel, c.cont, st, this.tab, c.allies, this.giveTo]);
     if (key === this.lastKey) return;
     this.lastKey = key;
 
@@ -367,6 +372,7 @@ export class InventoryPanel {
           <div class="sec-head">スキル<small class="right">保存・引き継ぎ</small></div>
           <div class="skills">${skills}</div>
         </div>
+        ${c.people?.length ? `<div class="box"><div class="sec-head">拠点の生存者<small class="right">士気 ${c.morale ?? 0}・${moraleLabel(c.morale ?? 0)}</small></div><div class="factions">${c.people.map((q) => `<div class="fac ppl"><b>${q.name}</b><span>${PEOPLE_ROLE[q.role] ?? ''}・${TRAIT_NAME[q.trait as Trait] ?? ''}</span><small>好物：${ITEMS[q.like as ItemId]?.name ?? '-'}${q.foe !== undefined && c.people![q.foe] ? `・${c.people![q.foe].name}と仲が悪い` : ''}（${TRAIT_DESC[q.trait as Trait] ?? ''}）</small></div>`).join('')}<small>毎朝、共有倉庫と拠点の収納箱の食べ物を 1 人 1 食（食いしん坊は 2 食）食べる。足りないと士気が下がる</small></div></div>` : ''}
         ${c.rep ? `<div class="box"><div class="sec-head">勢力との関係<small class="right">所持 💰${c.me.coin ?? 0}</small></div><div class="factions">${(['m', 'r', 'a'] as const).map((k) => `<div class="fac"><b>${FACTION_NAME[k]}</b><span class="${c.rep![k] >= 30 ? 'up' : c.rep![k] <= -30 ? 'down' : ''}">${c.rep![k] > 0 ? '+' : ''}${c.rep![k]} ${repLabel(c.rep![k])}</span><small>${repEffect(k, c.rep![k])}</small></div>`).join('')}</div></div>` : ''}
       </div>${right}`;
     // 詳細欄：見ていたものがまだあれば更新、なければ案内

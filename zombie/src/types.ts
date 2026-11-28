@@ -352,6 +352,9 @@ export interface ViewState {
   locks?: number[];
   /** 拠点にいる生存者の役割 */
   survivors?: string[];
+  /** 拠点の生存者（名前・性格・好物・苦手な相手）と士気 */
+  people?: { role: string; name: string; trait: string; like: string; foe?: number }[];
+  morale?: number;
   /** 酸だまり（地面）と、飛んでいる酸 */
   acid?: { x: number; y: number; r: number; t: number }[];
   spits?: { sx: number; sy: number; tx: number; ty: number; p: number }[];
@@ -416,6 +419,8 @@ export interface Job {
   /** 目的の物資箱のオブジェクトID */
   crate?: number;
   done?: boolean;
+  /** 拠点の生存者の頼みごと（people の番号） */
+  ask?: number;
 }
 
 export interface StorageState {
