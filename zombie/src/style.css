@@ -2396,3 +2396,11 @@ body > .note-card {
 .start-row {
   margin-top: -4px;
 }
+
+.weekly-btn {
+  margin-bottom: 6px;
+  border-color: rgba(224, 163, 58, 0.5);
+}
+.weekly-btn small {
+  line-height: 1.5;
+}

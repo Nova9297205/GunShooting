@@ -719,7 +719,7 @@ export class HostSimulation {
 
   /** 追加の保存項目（拡張用） */
   protected saveExtra(): Record<string, unknown> {
-    return { mods: [...this.mods], locks: [...this.locks.entries()].map(([k, v]) => [k, v.levers]), survivors: this.survivors, notesRead: this.notesRead, runMode: this.runMode, rescue: this.rescue, rsites: this.rsites, sites: this.sites, siteSeq: this.siteSeq, jobs: this.jobs, jobSeq: this.jobSeq, radioDone: this.radioDone, vehicles: this.vehicles.map((v) => ({ ...v, seats: [-1, -1, -1], inp: null, spd: 0 })), vehSeq: this.vehSeq };
+    return { weekly: this.weekly, mods: [...this.mods], locks: [...this.locks.entries()].map(([k, v]) => [k, v.levers]), survivors: this.survivors, notesRead: this.notesRead, runMode: this.runMode, rescue: this.rescue, rsites: this.rsites, sites: this.sites, siteSeq: this.siteSeq, jobs: this.jobs, jobSeq: this.jobSeq, radioDone: this.radioDone, vehicles: this.vehicles.map((v) => ({ ...v, seats: [-1, -1, -1], inp: null, spd: 0 })), vehSeq: this.vehSeq };
   }
 
   /** セーブから再開：同じシードで世界を作り直し、変化と状態を戻す。ロビーの各スロットに保存された人を割り当てる */
@@ -742,6 +742,7 @@ export class HostSimulation {
     if (rx?.rescue) sim.rescue = { ...rx.rescue };
     sim.notesRead = (data.extra as { notesRead?: number } | undefined)?.notesRead ?? 0;
     sim.mods = new Set(cleanMods((data.extra as { mods?: unknown } | undefined)?.mods));
+    sim.weekly = (data.extra as { weekly?: string } | undefined)?.weekly ?? '';
     sim.survivors = (data.extra as { survivors?: string[] } | undefined)?.survivors ?? [];
     const lk = (data.extra as { locks?: [number, number[]][] } | undefined)?.locks;
     if (lk) sim.locks = new Map(lk.map(([k, v]) => [k, { levers: v, pulled: new Map() }]));
@@ -1113,6 +1114,7 @@ export class HostSimulation {
         run: this.runMode,
         notes: this.notesRead,
         mods: [...this.mods],
+        ...(this.weekly ? { weekly: this.weekly } : {}),
         score: Math.round((this.day * 100 + this.players.reduce((a, q) => a + q.kills, 0) * 5 + (won ? 2000 : 0) + this.notesRead * 20) * modMult([...this.mods])),
         players: this.players.map((p) => ({
           id: p.id,
@@ -2621,6 +2623,9 @@ export class HostSimulation {
     const label = { cabin: '森の山小屋', city: '街の真ん中', car: '車ひとつ' }[c];
     this.events.push({ k: 'feed', cat: 'info', t: `始め方：${label}（${where}）— 拠点まで約 ${Math.round(Math.hypot(this.players[0].x / TILE - BASE_TX, this.players[0].y / TILE - BASE_TY))}m（地図の家の印）。夜までに安全な場所を確保しよう`, c: '#e0a33a' });
   }
+
+  /** 週替わりの挑戦の週（そうでなければ空） */
+  weekly = '';
 
   /** ルールの変化（新しいゲームの開始時に選ぶ） */
   mods = new Set<ModId>();

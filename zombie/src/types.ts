@@ -442,6 +442,8 @@ export interface GameResult {
   /** ルールの変化と点数 */
   mods?: string[];
   score?: number;
+  /** 週替わりの挑戦の週（例 2026-W48） */
+  weekly?: string;
   run?: RunMode;
   players: { id: number; name: string; kills: number; value: number; xp: number[] }[];
 }

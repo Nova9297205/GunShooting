@@ -15,6 +15,7 @@ import { clearSave, describeSave, loadSave } from './game/save';
 import type { SaveData } from './game/Engine';
 import type { GameMode, ObjKind, GameResult, LobbyPlayer, RunMode, StartInfo } from './types';
 import { cleanMods, MODS, modMult } from './game/mods';
+import { loadWeekly, saveWeekly, type Weekly, weeklyFor } from './game/weekly';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const NAME_KEY = 'deadnights2d.name';
@@ -247,12 +248,14 @@ function startSession(m: GameMode, info: StartInfo, localId: number, sim?: HostS
 }
 
 /** ソロ/ホスト：シミュレーションを作って開始 */
-function startAsHost(m: 'solo' | 'host', players: LobbyPlayer[], save: SaveData | null = null): void {
-  const sim = save ? HostSimulation.fromSave(players, save) : new HostSimulation(players, (Math.random() * 0x7fffffff) | 0);
+function startAsHost(m: 'solo' | 'host', players: LobbyPlayer[], save: SaveData | null = null, weekly: Weekly | null = null): void {
+  const sim = save ? HostSimulation.fromSave(players, save) : new HostSimulation(players, weekly ? weekly.seed : (Math.random() * 0x7fffffff) | 0);
   if (!save) {
-    sim.setRunMode(runMode);
-    sim.setMods(runMods);
-    sim.setStart(runStart);
+    // 週替わりの挑戦：誰でも同じ地図・同じ条件（30 日モード）
+    sim.setRunMode(weekly ? 'd30' : runMode);
+    sim.setMods(weekly ? weekly.mods : runMods);
+    sim.setStart(weekly ? weekly.start : runStart);
+    if (weekly) sim.weekly = weekly.key;
   }
   // 続きからのときは、生成直後からの変化をすべてゲストに渡す
   const info: StartInfo = save ? { players, seed: sim.seed, ...sim.fullWorldDiff() } : { players, seed: sim.seed, ...sim.fullWorldDiff() };
@@ -350,6 +353,11 @@ function showResult(r: GameResult): void {
       ? `救助まで あと ${Math.max(0, 30 - r.day)} 日だった・手記 ${r.notes ?? 0}/24`
       : `読んだ手記 ${r.notes ?? 0}/24`;
   if (r.score) $('result-sub').textContent += ` ・ 点数 ${r.score}${r.mods?.length ? `（ルールの変化 ×${modMult(r.mods)}）` : ''}`;
+  if (r.weekly && r.score !== undefined) {
+    const best = saveWeekly(r.weekly, { score: r.score, day: r.day, won: !!r.won });
+    $('result-sub').textContent += ` ・ 週替わりの挑戦${best ? '：今週のベスト更新！' : ''}`;
+    renderWeekly();
+  }
   // 自分のスキル経験値・記録を保存（次回に引き継ぐ）
   const mine = r.players.find((p) => p.id === (net?.localId ?? 0));
   if (mine) {
@@ -428,6 +436,23 @@ $('btn-solo').addEventListener('click', () => {
   net?.destroy();
   net = null;
   startAsHost('solo', [{ id: 0, name: sanitizeName(playerName(), 0), prof: loadProfile() }]);
+});
+
+// ---------------- 週替わりの挑戦 ----------------
+const START_NAME: Record<string, string> = { base: '拠点', cabin: '森の山小屋', city: '街の真ん中', car: '車ひとつ' };
+function renderWeekly(): void {
+  const w = weeklyFor();
+  const best = loadWeekly()[w.key];
+  const el = document.getElementById('weekly-desc');
+  if (el)
+    el.textContent = `${w.label}：${START_NAME[w.start]}から・${MODS.filter((d) => w.mods.includes(d.id)).map((d) => d.name).join('・')}（×${modMult(w.mods)}）${best ? ` ／ 今週のベスト ${best.score}点${best.won ? '（救助）' : `（DAY ${best.day}）`}` : ''}`;
+}
+renderWeekly();
+document.getElementById('btn-weekly')?.addEventListener('click', () => {
+  if (!confirmOverwrite()) return;
+  net?.destroy();
+  net = null;
+  startAsHost('solo', [{ id: 0, name: sanitizeName(playerName(), 0), prof: loadProfile() }], null, weeklyFor());
 });
 
 $('btn-host').addEventListener('click', () => {
