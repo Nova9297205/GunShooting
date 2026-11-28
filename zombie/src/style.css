@@ -2404,3 +2404,20 @@ body > .note-card {
 .weekly-btn small {
   line-height: 1.5;
 }
+
+.job-opts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+#job-desc {
+  display: block;
+  margin-top: 2px;
+  color: #c9a88a;
+}
+.job-opts .mod-chip.on {
+  border-color: #e0a33a;
+  background: rgba(224, 163, 58, 0.18);
+  color: #f3dca6;
+}

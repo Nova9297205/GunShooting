@@ -156,6 +156,8 @@ export interface PlayerSnap extends MoveBody {
   home?: { x: number; y: number };
   /** はじめの一日：達成したステップ（ビット） */
   tut?: number;
+  /** 職業 */
+  job?: string;
   /** 背負っているリュック（バッグのマスと重さが増える） */
   pack?: ItemId;
   /** 装備している近接武器（耐久は w.mag に入れる） */

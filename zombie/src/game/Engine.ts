@@ -357,7 +357,7 @@ export interface SaveData {
     tool: number;
     kills: number;
     xp: number[];
-    body?: { fatigue: number; cold: number; bleed: boolean; frac: number; fracT: number; pack?: ItemId; mel?: Slot; home?: { x: number; y: number }; tut?: number };
+    body?: { fatigue: number; cold: number; bleed: boolean; frac: number; fracT: number; pack?: ItemId; mel?: Slot; home?: { x: number; y: number }; tut?: number; job?: string };
   }[];
   extra?: Record<string, unknown>;
 }
@@ -563,6 +563,7 @@ export class HostSimulation {
         toxWarn: 0,
         coughT: 0,
         xp: sanitizeProfile(lp.prof).xp,
+        job: sanitizeProfile(lp.prof).job ?? 'none',
         lv: [],
         heat: 0,
       };
@@ -570,6 +571,7 @@ export class HostSimulation {
       this.applySkills(p);
       p.stamina = p.stmMax ?? PLAYER.maxStamina;
       this.giveStarterKit(p);
+      this.jobKit(p);
       this.players.push(p);
       this.storage.personal[p.id] = emptyBag(STORAGE_SIZES[0].personal);
     });
@@ -610,6 +612,27 @@ export class HostSimulation {
       this.pop(p, `${SKILLS[i].name} Lv${lv}!`, '#c9e08a');
       for (const pk of PERKS) if (pk.skill === i && pk.lv === lv) this.events.push({ k: 'banner', t: `特典「${pk.name}」を獲得`, s: `${p.name}：${pk.desc}`, c: '#c9e08a', snd: 'level' });
     }
+  }
+
+  /** 職業の持ち物（始めたときだけ） */
+  private jobKit(p: SimPlayer): void {
+    const add = (id: ItemId, n: number) => addItem(p.bag, id, n);
+    if (p.job === 'medic') {
+      add('medkit', 1);
+      add('bandage', 2);
+    } else if (p.job === 'mechanic') {
+      add('tools', 1);
+      add('scrap', 6);
+    } else if (p.job === 'hunter') {
+      p.prim = { id: 'hunting', n: 1, w: { mag: WEAPON_STATS.hunting.magSize } };
+      add('ammo762', 10);
+    } else if (p.job === 'soldier') {
+      add('ammo9', 30);
+      add('ammo762', 20);
+    } else if (p.job === 'engineer') {
+      add('electronics', 2);
+      add('scrap', 8);
+    } else if (p.job === 'cook') add('can', 3);
   }
 
   private giveStarterKit(p: SimPlayer): void {
@@ -711,7 +734,7 @@ export class HostSimulation {
         tool: p.tool,
         kills: p.kills,
         xp: p.xp,
-        body: { fatigue: p.fatigue ?? 0, cold: p.cold ?? 0, bleed: !!p.bleed, frac: p.frac ?? 0, fracT: p.fracT ?? 0, pack: p.pack, mel: p.mel, home: p.home, tut: p.tut ?? 0 },
+        body: { fatigue: p.fatigue ?? 0, cold: p.cold ?? 0, bleed: !!p.bleed, frac: p.frac ?? 0, fracT: p.fracT ?? 0, pack: p.pack, mel: p.mel, home: p.home, tut: p.tut ?? 0, job: p.job },
       })),
       extra: this.saveExtra(),
     };
@@ -976,6 +999,7 @@ export class HostSimulation {
         ...(p.veh !== undefined ? { veh: p.veh, seat: p.seat } : {}),
         ...(p.pack ? { pack: p.pack } : {}),
         ...(p.mel ? { mel: p.mel } : {}),
+        ...(p.job && p.job !== 'none' ? { job: p.job } : {}),
         ...((p.tut ?? 0) !== TUT_EVERY ? { tut: p.tut ?? 0 } : {}),
         ...((p.rested ?? 0) > 0 ? { rested: Math.ceil(p.rested ?? 0) } : {}),
         x: r1(p.x),
@@ -1336,7 +1360,7 @@ export class HostSimulation {
     const cfx = (CAMPFIRE_TILE.x + 0.5) * TILE;
     const cfy = (CAMPFIRE_TILE.y + 0.5) * TILE;
     const resting = Math.hypot(p.x - cfx, p.y - cfy) < 170 || !!this.nearKind(p, FIRE_KINDS, 170);
-    if (!resting) p.hunger = Math.max(0, p.hunger - (100 / PLAYER.hungerSeconds) * dt * ((p.rested ?? 0) > 0 ? 0.75 : 1) * (this.winter() ? 1.3 : 1));
+    if (!resting) p.hunger = Math.max(0, p.hunger - (100 / PLAYER.hungerSeconds) * dt * ((p.rested ?? 0) > 0 ? 0.75 : 1) * (this.winter() ? 1.3 : 1) * (p.job === 'cook' ? 0.85 : 1));
     if (p.hunger <= 0) {
       p.hp -= PLAYER.starveDps * dt;
       if (p.warnCd <= 0) {
@@ -1540,11 +1564,11 @@ export class HostSimulation {
         });
       }
       // 反動：連射するほどばらつきが増える（グリップ・スキルで軽減）
-      p.heat = Math.min(HEAT_MAX[slot.id as WeaponId] ?? 0.35, p.heat + w.recoil * sk.recoilMul);
+      p.heat = Math.min(HEAT_MAX[slot.id as WeaponId] ?? 0.35, p.heat + w.recoil * sk.recoilMul * (p.job === 'soldier' ? 0.7 : 1));
       if (!(hasPerk(p.xp, 'thrift') && Math.random() < 0.2)) slot.w.mag--;
       p.shots++;
       p.fireCd += w.fireInterval;
-      this.makeNoise(p.x, p.y, w.noiseRadius, true);
+      this.makeNoise(p.x, p.y, w.noiseRadius * (p.job === 'hunter' ? 0.6 : 1), true);
       // セミオートは1クリック1発（押しっぱなしでも間隔を空けて撃つ）
       if (!w.auto) break;
     }
@@ -1585,7 +1609,7 @@ export class HostSimulation {
       removeItem(p.bag, id, 1);
       const was = (p.rested ?? 0) > 0;
       if (id === 'stew') {
-        p.hunger = Math.min(100, p.hunger + 60);
+        p.hunger = Math.min(100, p.hunger + 60 * (p.job === 'cook' ? 1.4 : 1));
         p.hp = Math.min(p.maxHp, p.hp + 20);
         p.rested = Math.max(p.rested ?? 0, 360);
       } else {
@@ -1598,7 +1622,7 @@ export class HostSimulation {
       return;
     }
     removeItem(p.bag, id, 1);
-    p.hunger = Math.min(100, p.hunger + (id === 'mre' ? 70 : 35));
+    p.hunger = Math.min(100, p.hunger + (id === 'mre' ? 70 : 35) * (p.job === 'cook' ? 1.4 : 1));
     if (id === 'mre') p.hp = Math.min(p.maxHp, p.hp + 10);
     // 焚き火のそばで温かい食事：少し回復し、しばらく「休息済み」
     const cfd = Math.hypot((CAMPFIRE_TILE.x + 0.5) * TILE - p.x, (CAMPFIRE_TILE.y + 0.5) * TILE - p.y);
@@ -1640,7 +1664,7 @@ export class HostSimulation {
       p.bleed = false;
       this.pop(p, '止血した', '#8fbf8a');
     }
-    const v = Math.round((id === 'medkit' ? 65 : id === 'stim' ? 15 : id === 'antitox' ? 10 : id === 'herbs' ? 12 : 25) * skillMods(p.xp).healMul) + (hasPerk(p.xp, 'patch') && id !== 'antitox' ? 15 : 0);
+    const v = Math.round((id === 'medkit' ? 65 : id === 'stim' ? 15 : id === 'antitox' ? 10 : id === 'herbs' ? 12 : 25) * skillMods(p.xp).healMul * (p.job === 'medic' ? 1.5 : 1)) + (hasPerk(p.xp, 'patch') && id !== 'antitox' ? 15 : 0);
     p.hp = Math.min(p.maxHp, p.hp + v);
     if (id === 'medkit') p.tox = Math.max(0, p.tox - 25);
     if (id === 'antitox') p.tox = Math.max(0, p.tox - 60);
@@ -2233,7 +2257,7 @@ export class HostSimulation {
       return;
     }
     if (v.broken) {
-      const cost = VEHICLE.repairCost as Partial<Record<ItemId, number>>;
+      const cost = p.job === 'mechanic' ? Object.fromEntries(Object.entries(VEHICLE.repairCost).map(([k, n]) => [k, Math.ceil((n as number) / 2)])) as Partial<Record<ItemId, number>> : (VEHICLE.repairCost as Partial<Record<ItemId, number>>);
       for (const [m, n] of Object.entries(cost) as [ItemId, number][])
         if (countItem(p.bag, m) + countItem(this.storage.shared, m) < n) return this.pop(p, `${name}は壊れている：直すには 鉄くず${cost.scrap}・武器パーツ${cost.parts}（足りない：${ITEMS[m].name}）`, '#c87a6a', 'error');
       this.payCost(p, cost);
@@ -2925,10 +2949,14 @@ export class HostSimulation {
     const occ = [...this.players.filter((q) => q.status !== 'dead' && !q.away), ...this.zombies.filter((z) => !z.dead)];
     const err = buildSpotError(this.world, def.kind, tx, ty, p.x, p.y, occ);
     if (err) return this.pop(p, err, '#c87a6a', 'error');
-    const short = canAfford(def, p.bag, this.storage.shared);
+    // 技術者：素材 4 割減・耐久 1.3 倍
+    const eng = p.job === 'engineer';
+    const cost = eng ? (Object.fromEntries(Object.entries(def.cost).map(([k, n]) => [k, Math.max(1, Math.ceil((n as number) * 0.6))])) as typeof def.cost) : def.cost;
+    const short = canAfford({ ...def, cost }, p.bag, this.storage.shared);
     if (short) return this.pop(p, `素材が足りない（${ITEMS[short].name}）`, '#c87a6a', 'error');
-    this.payCost(p, def.cost);
-    const o: SimObj = { id: this.nextObjId++, kind: def.kind, tx, ty, hp: def.hp, maxHp: def.hp, ready: 0, regrowT: 0 };
+    this.payCost(p, cost);
+    const bhp = Math.round(def.hp * (eng ? 1.3 : 1));
+    const o: SimObj = { id: this.nextObjId++, kind: def.kind, tx, ty, hp: bhp, maxHp: bhp, ready: 0, regrowT: 0 };
     this.world.setObj(o);
     this.changed.add(o.id);
     this.flowTimer = Math.min(this.flowTimer, 0.1);
@@ -3422,7 +3450,7 @@ export class HostSimulation {
       if (d.status !== 'down') continue;
       const reviver = this.players.find((p) => p !== d && p.status === 'alive' && p.revive && Math.hypot(p.x - d.x, p.y - d.y) <= PLAYER.reviveRange);
       if (reviver) {
-        d.reviveProgress += dt * skillMods(reviver.xp).reviveMul * (hasPerk(reviver.xp, 'savior') ? 2 : 1);
+        d.reviveProgress += dt * skillMods(reviver.xp).reviveMul * (hasPerk(reviver.xp, 'savior') ? 2 : 1) * (reviver.job === 'medic' ? 1.5 : 1);
         if (d.reviveProgress >= PLAYER.reviveTime) {
           d.status = 'alive';
           d.hp = d.maxHp * (hasPerk(reviver.xp, 'savior') ? 0.6 : PLAYER.reviveHpRatio);
@@ -5091,7 +5119,8 @@ export class HostSimulation {
             this.events.push({ k: 'hit', x: b.x, y: b.y, o: b.owner, a: Math.atan2(b.vy, b.vx) });
             const shooter = this.players.find((q) => q.id === b.owner);
             const crit = shooter && hasPerk(shooter.xp, 'crit') && Math.random() < 0.1;
-            this.damageZombie(z, b.dmg * (crit ? 2 : 1), b.owner, b.vx, b.vy, b.knock, b.ap);
+            const sneakShot = shooter?.job === 'hunter' && z.state !== 'chase' ? 1.5 : 1;
+            this.damageZombie(z, b.dmg * (crit ? 2 : 1) * sneakShot, b.owner, b.vx, b.vy, b.knock, b.ap);
             // 貫通：威力を落としながら次の敵へ
             if (b.pierce > 0) {
               b.pierce--;

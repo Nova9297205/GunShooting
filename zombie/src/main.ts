@@ -7,7 +7,7 @@ import { audio } from './game/Audio';
 import { HostSimulation } from './game/Engine';
 import { GameSession } from './game/GameSession';
 import { loadRejoin, NetworkManager, sanitizeName } from './network/NetworkManager';
-import { addRecord, levelOf, loadProfile, loadRecords, type Profile, saveProfile, SKILLS } from './game/progression';
+import { addRecord, JOBS, levelOf, loadProfile, loadRecords, type Profile, saveProfile, SKILLS } from './game/progression';
 import { TitleBackdrop } from './ui/TitleBackdrop';
 import { padSettings } from './ui/Gamepad';
 import { type LocalPlayerCfg, LocalSetup } from './ui/LocalSetup';
@@ -141,6 +141,24 @@ document.getElementById('run-row')?.addEventListener('click', (e) => {
 
 });
 renderRunMode();
+
+// ---------------- 職業（自分の。プロフィールに保存して、部屋の主に送る） ----------------
+function renderJobs(): void {
+  const cur = loadProfile().job ?? 'none';
+  const box = document.getElementById('job-opts');
+  if (!box) return;
+  box.innerHTML = JOBS.map((j) => `<button class="btn small mod-chip ${j.id === cur ? 'on' : ''}" data-job="${j.id}" title="${j.desc}"><b>${j.name}</b></button>`).join('');
+  $('job-desc').textContent = JOBS.find((j) => j.id === cur)?.desc ?? '';
+}
+document.getElementById('job-opts')?.addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>('[data-job]');
+  if (!b) return;
+  const prof = loadProfile();
+  prof.job = b.dataset.job as Profile['job'];
+  saveProfile(prof);
+  renderJobs();
+});
+renderJobs();
 
 // ---------------- 始め方（新しく始めるとき） ----------------
 let runStart = 'base';

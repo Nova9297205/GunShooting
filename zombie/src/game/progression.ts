@@ -68,7 +68,21 @@ export function skillMods(xp: readonly number[] | undefined): SkillMods {
 }
 
 // ---------------- プロフィール保存 ----------------
+/** 職業：得意分野と最初の持ち物がちがう（none = 職業なし） */
+export type JobId = 'none' | 'medic' | 'mechanic' | 'hunter' | 'soldier' | 'engineer' | 'cook';
+export const JOBS: { id: JobId; name: string; desc: string }[] = [
+  { id: 'none', name: '職業なし', desc: 'いつもどおり' },
+  { id: 'medic', name: '医者', desc: '回復量 1.5 倍・仲間の蘇生 1.5 倍速。救急キットと包帯を持っている' },
+  { id: 'mechanic', name: '整備士', desc: '車の修理の素材が半分・車が傷みにくい。工具セットと鉄くずを持っている' },
+  { id: 'hunter', name: '猟師', desc: '銃声が小さい・気づいていない敵に 1.5 倍。狩猟ライフルを持っている' },
+  { id: 'soldier', name: '兵士', desc: '反動 3 割減・弾を多めに持っている' },
+  { id: 'engineer', name: '技術者', desc: '建てる物の素材 4 割減・耐久 1.3 倍。電子部品と鉄くずを持っている' },
+  { id: 'cook', name: '料理人', desc: '食べ物の効果 1.4 倍・お腹が減りにくい。缶詰を多めに持っている' },
+];
+
 export interface Profile {
+  /** 選んだ職業 */
+  job?: JobId;
   xp: number[];
   /** これまでの生還日数の最高 */
   bestDay: number;
@@ -86,7 +100,8 @@ export function sanitizeProfile(p: unknown): Profile {
   const o = (p ?? {}) as Partial<Profile>;
   const xp = Array.isArray(o.xp) ? o.xp.slice(0, 4).map((v) => Math.max(0, Math.min(1e6, Number(v) || 0))) : [];
   while (xp.length < 4) xp.push(0);
-  return { xp, bestDay: Math.max(0, Number(o.bestDay) || 0), banked: Math.max(0, Number(o.banked) || 0) };
+  const job = JOBS.some((j) => j.id === o.job) ? o.job : undefined;
+  return { xp, bestDay: Math.max(0, Number(o.bestDay) || 0), banked: Math.max(0, Number(o.banked) || 0), ...(job ? { job } : {}) };
 }
 
 export function loadProfile(): Profile {
