@@ -87,6 +87,8 @@ export class GameSession {
     return this.layer === 1 ? this.under : this.layer === 2 ? this.upper : this.surface;
   }
   private srend!: Renderer;
+  /** 観戦中の仲間の ID */
+  private spectId: number | null = null;
   private urend: Renderer | null = null;
   private hrend: Renderer | null = null;
   /** 自分が地上・地下のどちらにいるかで、地図と描画を切り替える */
@@ -431,6 +433,11 @@ export class GameSession {
   }
 
   /** ホスト：通信が切れた仲間をその場で待たせる／戻ってきた */
+  /** ホスト：途中から参加した人を加える */
+  addLatePlayer(lp: LobbyPlayer): void {
+    this.sim?.addLatePlayer(lp);
+  }
+
   setAway(playerId: number, away: boolean): void {
     this.sim?.setAway(playerId, away);
   }
@@ -761,6 +768,16 @@ export class GameSession {
 
     // ---- 入力 ----
     this.applyGamepad(myPos, myStatus);
+    // 観戦：倒れている・死んでいる間は [N] で見る仲間を切り替える
+    if (myStatus !== 'alive' && this.latest) {
+      const allies = this.latest.players.filter((q) => q.id !== localId && q.status === 'alive');
+      if (this.input.consume('KeyN') || this.spectId === null || !allies.some((q) => q.id === this.spectId)) {
+        if (allies.length) {
+          const i = allies.findIndex((q) => q.id === this.spectId);
+          this.spectId = allies[(i + 1) % allies.length].id;
+        } else this.spectId = null;
+      }
+    } else this.spectId = null;
     const prevTool = this.localTool;
     // V：建設モード（建てる物は 1〜6・ホイールで選ぶ）
     if (this.input.consume('KeyV')) {
@@ -951,6 +968,7 @@ export class GameSession {
       mouseX: this.input.mouseX,
       mouseY: this.input.mouseY,
       skipAnimDetectId: this.o.mode === 'guest' ? localId : null,
+      spectate: this.spectId ?? undefined,
       localTool: this.localTool,
       mapOpen: this.mapOpen,
       panelOpen: this.craftMenu.open || this.invPanel.open,

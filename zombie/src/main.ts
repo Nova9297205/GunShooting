@@ -558,6 +558,14 @@ async function openRoom(): Promise<void> {
       session?.setAway(id, true);
       toast(`P${id + 1} の通信が切れました（再接続を待っています）`);
     },
+    onLateJoin: (id) => {
+      const lp = n.players.find((q) => q.id === id);
+      if (!lp || !session) return;
+      session.addLatePlayer(lp);
+      const info = session.rejoinInfo(n.players);
+      if (info) n.sendStartTo(id, info);
+      toast(`${lp.name} が途中から参加しました`);
+    },
     onRejoin: (id) => {
       const info = session?.rejoinInfo(n.players);
       if (!info) return;

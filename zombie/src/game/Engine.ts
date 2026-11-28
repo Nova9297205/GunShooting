@@ -533,73 +533,7 @@ export class HostSimulation {
     }
     this.cycleT = ((START_MINUTE - 360) * DAY_SECONDS) / 840;
 
-    const cx = (CAMPFIRE_TILE.x + 0.5) * TILE;
-    const cy = (CAMPFIRE_TILE.y + 0.5) * TILE;
-    lobby.forEach((lp, i) => {
-      const a = (i / Math.max(1, lobby.length)) * Math.PI * 2;
-      const p: SimPlayer = {
-        id: lp.id,
-        name: lp.name,
-        x: cx - 60 + Math.cos(a) * 40,
-        y: cy - 60 + Math.sin(a) * 40,
-        bodyAngle: 0,
-        aim: 0,
-        hp: PLAYER.maxHp,
-        maxHp: PLAYER.maxHp,
-        hunger: 100,
-        tut: 0,
-        status: 'alive',
-        downTimer: 0,
-        reviveProgress: 0,
-        tool: Tool.Secondary,
-        bag: emptyBag(),
-        prim: null,
-        sec: null,
-        reloadT: 0,
-        shots: 0,
-        swings: 0,
-        kills: 0,
-        searchId: 0,
-        searchP: 0,
-        viewing: 0,
-        storage: 0,
-        ack: 0,
-        dashTime: 0,
-        dashCd: 0,
-        dashDx: 0,
-        dashDy: 0,
-        stamina: PLAYER.maxStamina,
-        staminaDelay: 0,
-        queue: [],
-        fire: false,
-        revive: false,
-        tx: 0,
-        ty: 0,
-        fireCd: 0,
-        swingCd: 0,
-        warnCd: 0,
-        useCd: 0,
-        idle: 0,
-        reloadSlot: '',
-        search: null,
-        stepNoiseT: 0,
-        stimT: 0,
-        tox: 0,
-        toxWarn: 0,
-        coughT: 0,
-        xp: sanitizeProfile(lp.prof).xp,
-        job: sanitizeProfile(lp.prof).job ?? 'none',
-        lv: [],
-        heat: 0,
-      };
-      p.lv = p.xp.map(levelOf);
-      this.applySkills(p);
-      p.stamina = p.stmMax ?? PLAYER.maxStamina;
-      this.giveStarterKit(p);
-      this.jobKit(p);
-      this.players.push(p);
-      this.storage.personal[p.id] = emptyBag(STORAGE_SIZES[0].personal);
-    });
+    lobby.forEach((lp, i) => this.joinPlayer(lp, (i / Math.max(1, lobby.length)) * Math.PI * 2));
     this.updateChunks(true);
     this.spawnPatrols(3);
     this.dropAt = DAY_SECONDS * (0.08 + Math.random() * 0.2);
@@ -3220,6 +3154,83 @@ export class HostSimulation {
     }
     if (!any) this.turretT = 2;
   }
+  /** プレイヤーを拠点の焚き火のそばに加える（開始時・途中参加） */
+  private joinPlayer(lp: LobbyPlayer, a: number): SimPlayer {
+    const cx = (CAMPFIRE_TILE.x + 0.5) * TILE;
+    const cy = (CAMPFIRE_TILE.y + 0.5) * TILE;
+    const p: SimPlayer = {
+      id: lp.id,
+      name: lp.name,
+      x: cx - 60 + Math.cos(a) * 40,
+      y: cy - 60 + Math.sin(a) * 40,
+      bodyAngle: 0,
+      aim: 0,
+      hp: PLAYER.maxHp,
+      maxHp: PLAYER.maxHp,
+      hunger: 100,
+      tut: 0,
+      status: 'alive',
+      downTimer: 0,
+      reviveProgress: 0,
+      tool: Tool.Secondary,
+      bag: emptyBag(),
+      prim: null,
+      sec: null,
+      reloadT: 0,
+      shots: 0,
+      swings: 0,
+      kills: 0,
+      searchId: 0,
+      searchP: 0,
+      viewing: 0,
+      storage: 0,
+      ack: 0,
+      dashTime: 0,
+      dashCd: 0,
+      dashDx: 0,
+      dashDy: 0,
+      stamina: PLAYER.maxStamina,
+      staminaDelay: 0,
+      queue: [],
+      fire: false,
+      revive: false,
+      tx: 0,
+      ty: 0,
+      fireCd: 0,
+      swingCd: 0,
+      warnCd: 0,
+      useCd: 0,
+      idle: 0,
+      reloadSlot: '',
+      search: null,
+      stepNoiseT: 0,
+      stimT: 0,
+      tox: 0,
+      toxWarn: 0,
+      coughT: 0,
+      xp: sanitizeProfile(lp.prof).xp,
+      job: sanitizeProfile(lp.prof).job ?? 'none',
+      lv: [],
+      heat: 0,
+    };
+    p.lv = p.xp.map(levelOf);
+    this.applySkills(p);
+    p.stamina = p.stmMax ?? PLAYER.maxStamina;
+    this.giveStarterKit(p);
+    this.jobKit(p);
+    this.players.push(p);
+    if (!this.storage.personal[p.id]) this.storage.personal[p.id] = emptyBag(STORAGE_SIZES[this.base.storage]?.personal ?? STORAGE_SIZES[0].personal);
+    return p;
+  }
+
+  /** 途中から参加した人を加える（ホスト）。もういれば何もしない */
+  addLatePlayer(lp: LobbyPlayer): boolean {
+    if (this.players.some((q) => q.id === lp.id)) return false;
+    const p = this.joinPlayer(lp, Math.random() * Math.PI * 2);
+    this.events.push({ k: 'feed', cat: 'ally', t: `${p.name} が途中から参加した（拠点の焚き火のそば）`, c: '#9fc48a', snd: 'level' });
+    return true;
+  }
+
   /** 世界の変化：毎朝、火事・停電・洪水・縄張りが起き、日を追って広がる・収まる */
   private zoneSeq = 1;
   private zoneT = 0;

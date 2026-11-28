@@ -97,6 +97,8 @@ export interface NetHandlers {
   onHostLost: (reason: string) => void;
   /** ホスト：通信が切れていたゲストが戻ってきた（そのゲストへ開始情報を送る） */
   onRejoin: (playerId: number) => void;
+  /** ホスト：遊んでいる途中に新しい人が参加した（その人をゲームに加えて、開始情報を送る） */
+  onLateJoin?: (playerId: number) => void;
 }
 
 /** ゲスト：再接続のための合言葉（このブラウザに保存） */
@@ -196,19 +198,21 @@ export class NetworkManager {
           this.handlers.onRejoin?.(slot);
           return;
         }
-        if (this.inGame) return reject('ゲーム進行中のため参加できません');
         for (let i = 1; i < MAX_PLAYERS; i++) {
-          if (!this.conns.has(i)) {
+          // 遊んでいる途中：通信が切れて戻りを待っている席は空けておく
+          if (!this.conns.has(i) && !this.away.has(i)) {
             slot = i;
             break;
           }
         }
-        if (slot < 0) return reject('ルームが満員です（最大3人）');
+        if (slot < 0) return reject(`ルームが満員です（最大${MAX_PLAYERS}人）`);
         this.conns.set(slot, { conn, name: sanitizeName(msg.name, slot), prof: sanitizeProfile(msg.prof) });
         this.tokens.set(slot, newToken());
         this.rebuildLobby();
         conn.send({ type: 'welcome', slot, players: this.players, token: this.tokens.get(slot) } satisfies HostMessage);
         this.broadcastLobby();
+        // 途中参加：ホストがゲームに加えて、この人にだけ開始情報を送る
+        if (this.inGame) this.handlers.onLateJoin?.(slot);
       } else if (msg.type === 'input' && slot >= 0) {
         this.handlers.onInput?.(slot, msg.f);
       }

@@ -17,11 +17,11 @@ export const TICK_DT = 1 / TICK_RATE;
 /** 60/2 = 30Hz でスナップショット送信 */
 export const SNAPSHOT_EVERY = 2;
 export const INTERP_DELAY = 0.1;
-export const MAX_PLAYERS = 3;
+export const MAX_PLAYERS = 4;
 export const NAME_MAX = 10;
 
 /** プレイヤー識別色（彩度を落としたミリタリー調：スチールブルー / オリーブ / オーカー） */
-export const PLAYER_COLORS = ['#7f9cb8', '#93a86a', '#c4a35c'];
+export const PLAYER_COLORS = ['#7f9cb8', '#93a86a', '#c4a35c', '#b07fa8'];
 
 // ---------------- 時間（昼夜サイクル） ----------------
 /** 06:00〜20:00 の昼（実時間秒）：遠征・探索にじっくり使える長さ */

@@ -65,6 +65,8 @@ export interface RenderOptions {
   mouseY: number;
   /** ゲスト自機は射撃/近接アニメをローカルで発生させるので、カウンタ検出をしない */
   skipAnimDetectId: number | null;
+  /** 倒れている間に観戦する仲間 */
+  spectate?: number;
   localTool: number;
   /** 全体地図を開いているか（B キー） */
   mapOpen?: boolean;
@@ -152,6 +154,8 @@ const ZONE_STYLE: Record<string, { name: string; fill: string; line: string; gro
 };
 
 export class Renderer {
+  /** 観戦中の仲間の名前（HUD に出す） */
+  watching: string | null = null;
   /** 地下（下水道・地下鉄）を描く：いつも真っ暗 */
   underground = false;
   art: ArtSet = new VectorArt();
@@ -727,7 +731,11 @@ export class Renderer {
     // ---- カメラ ----
     const me = view.players.find((p) => p.id === o.localId);
     let focus: PlayerSnap | undefined = me;
-    if (!focus || focus.status === 'dead') focus = view.players.find((p) => p.status === 'alive') ?? me;
+    // 倒れている・死んでいる間は、選んだ仲間（いなければ生きている誰か）を観戦する
+    const watched = me && me.status !== 'alive' && o.spectate !== undefined ? view.players.find((p) => p.id === o.spectate && p.status === 'alive') : undefined;
+    if (watched) focus = watched;
+    else if (!focus || focus.status === 'dead') focus = view.players.find((p) => p.status === 'alive') ?? me;
+    this.watching = focus && focus !== me ? focus.name : null;
     if (focus) {
       let tx = focus.x;
       let ty = focus.y;
@@ -2258,6 +2266,10 @@ export class Renderer {
       centerCard(ctx, w / 2, h * 0.3, 'Zzz — 眠っている', sub, '#aab4c8', this.time);
     } else if (me && me.status === 'dead') {
       centerCard(ctx, w / 2, h * 0.3, 'K.I.A. — 戦闘不能', '仲間が朝（6:00）まで生き延びれば拠点で復帰する', '#8c8872', this.time);
+    }
+    if (me && me.status !== 'alive' && this.watching) keyHint(ctx, w / 2, h * 0.64, `観戦中：${this.watching} ・ [N] で切り替え`, '#8ac0e0', this.time);
+    else if (me && (me.status === 'down' || me.status === 'dead' || me.sleeping)) {
+      /* 何もしない */
     } else if (!o.panelOpen) {
       let hint: string | null = null;
       const reviving = !!me && view.players.some((p) => p.status === 'down' && p.reviveProgress > 0 && Math.hypot(p.x - me.x, p.y - me.y) <= PLAYER.reviveRange + 20);
