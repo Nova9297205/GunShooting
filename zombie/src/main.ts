@@ -16,6 +16,7 @@ import type { SaveData } from './game/Engine';
 import type { GameMode, ObjKind, GameResult, LobbyPlayer, RunMode, StartInfo } from './types';
 import { cleanMods, MODS, modMult } from './game/mods';
 import { loadWeekly, saveWeekly, type Weekly, weeklyFor } from './game/weekly';
+import { isUnlocked, recordRun, UNLOCKS, unlockedIds } from './game/unlocks';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const NAME_KEY = 'deadnights2d.name';
@@ -142,12 +143,31 @@ document.getElementById('run-row')?.addEventListener('click', (e) => {
 });
 renderRunMode();
 
+// ---------------- 解放要素：まだ選べない物には 🔒 と条件 ----------------
+function baseUnlocks(): string[] {
+  const ok = unlockedIds();
+  return UNLOCKS.filter((u) => u.kind === 'base' && ok.has(u.id)).map((u) => u.ref);
+}
+function lockHint(kind: 'start' | 'job' | 'mod', ref: string): string {
+  const u = UNLOCKS.find((x) => x.kind === kind && x.ref === ref);
+  return u ? `🔒 解放の条件：${u.hint}` : '';
+}
+
 // ---------------- 職業（自分の。プロフィールに保存して、部屋の主に送る） ----------------
 function renderJobs(): void {
-  const cur = loadProfile().job ?? 'none';
+  const prof = loadProfile();
+  let cur = prof.job ?? 'none';
+  if (!isUnlocked('job', cur)) {
+    cur = 'none';
+    prof.job = 'none';
+    saveProfile(prof);
+  }
   const box = document.getElementById('job-opts');
   if (!box) return;
-  box.innerHTML = JOBS.map((j) => `<button class="btn small mod-chip ${j.id === cur ? 'on' : ''}" data-job="${j.id}" title="${j.desc}"><b>${j.name}</b></button>`).join('');
+  box.innerHTML = JOBS.map((j) => {
+    const open = isUnlocked('job', j.id);
+    return `<button class="btn small mod-chip ${j.id === cur ? 'on' : ''} ${open ? '' : 'locked'}" data-job="${j.id}" title="${open ? j.desc : lockHint('job', j.id)}" ${open ? '' : 'disabled'}><b>${open ? '' : '🔒'}${j.name}</b></button>`;
+  }).join('');
   $('job-desc').textContent = JOBS.find((j) => j.id === cur)?.desc ?? '';
 }
 document.getElementById('job-opts')?.addEventListener('click', (e) => {
@@ -169,7 +189,14 @@ try {
   /* 既定 */
 }
 function renderStart(): void {
-  for (const b of document.querySelectorAll<HTMLElement>('[data-start]')) b.classList.toggle('on', b.dataset.start === runStart);
+  if (!isUnlocked('start', runStart)) runStart = 'base';
+  for (const b of document.querySelectorAll<HTMLButtonElement>('[data-start]')) {
+    const open = isUnlocked('start', b.dataset.start!);
+    b.classList.toggle('on', b.dataset.start === runStart);
+    b.classList.toggle('locked', !open);
+    b.disabled = !open;
+    b.title = open ? '' : lockHint('start', b.dataset.start!);
+  }
 }
 document.getElementById('start-row')?.addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest<HTMLElement>('[data-start]');
@@ -194,7 +221,11 @@ try {
 function renderMods(): void {
   const box = document.getElementById('mods-chips');
   if (!box) return;
-  box.innerHTML = MODS.map((d) => `<button class="btn small mod-chip ${runMods.includes(d.id) ? 'on' : ''}" data-mod-id="${d.id}" title="${d.desc}"><b>${d.name}</b><small>×${d.mult}</small></button>`).join('');
+  runMods = runMods.filter((id) => isUnlocked('mod', id));
+  box.innerHTML = MODS.map((d) => {
+    const open = isUnlocked('mod', d.id);
+    return `<button class="btn small mod-chip ${runMods.includes(d.id) ? 'on' : ''} ${open ? '' : 'locked'}" data-mod-id="${d.id}" title="${open ? d.desc : lockHint('mod', d.id)}" ${open ? '' : 'disabled'}><b>${open ? '' : '🔒'}${d.name}</b><small>×${d.mult}</small></button>`;
+  }).join('');
   $('mods-mult').textContent = `×${modMult(runMods)}`;
   $('mods-list').textContent = runMods.length ? MODS.filter((d) => runMods.includes(d.id)).map((d) => d.name).join('・') : '（なし・クリックで選ぶ）';
 }
@@ -274,6 +305,7 @@ function startAsHost(m: 'solo' | 'host', players: LobbyPlayer[], save: SaveData 
     sim.setMods(weekly ? weekly.mods : runMods);
     sim.setStart(weekly ? weekly.start : runStart);
     if (weekly) sim.weekly = weekly.key;
+    else sim.applyBaseUnlocks(baseUnlocks());
   }
   // 続きからのときは、生成直後からの変化をすべてゲストに渡す
   const info: StartInfo = save ? { players, seed: sim.seed, ...sim.fullWorldDiff() } : { players, seed: sim.seed, ...sim.fullWorldDiff() };
@@ -313,6 +345,7 @@ function startLocal(cfg: LocalPlayerCfg[], save: SaveData | null): void {
     sim.setRunMode(runMode);
     sim.setMods(runMods);
     sim.setStart(runStart);
+    sim.applyBaseUnlocks(baseUnlocks());
   }
   const info: StartInfo = save ? { players, seed: sim.seed, ...sim.fullWorldDiff() } : { players, seed: sim.seed, ...sim.fullWorldDiff() };
   if (import.meta.env.DEV) Object.assign(window, { __sim: sim, __audio: audio });
@@ -387,6 +420,12 @@ function showResult(r: GameResult): void {
     // 戦績（上位10件）に追加
     const { rank, best } = addRecord({ at: Date.now(), name: mine.name, day: r.day, kills: mine.kills, value: mine.value, mode, players: r.players.length, won: r.won, run: r.run, notes: r.notes, score: r.score, mods: r.mods });
     $('result-record').textContent = best ? '★ 自己ベスト更新！' : rank <= 10 ? `戦績 ${rank} 位` : '';
+    // 解放要素：通算の記録に足して、新しく解放された物を知らせる
+    const fresh = recordRun({ day: r.day, kills: mine.kills, titans: r.titans ?? 0, notes: r.notes ?? 0, won: !!r.won, run: r.run, mods: r.mods });
+    if (fresh.length) $('result-record').textContent += `　🔓 解放：${fresh.map((u) => u.name).join('・')}`;
+    renderJobs();
+    renderStart();
+    renderMods();
   } else $('result-record').textContent = '';
   $('result-day').textContent = String(r.day);
   const body = $('result-body');

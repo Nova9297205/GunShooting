@@ -2421,3 +2421,8 @@ body > .note-card {
   background: rgba(224, 163, 58, 0.18);
   color: #f3dca6;
 }
+
+.btn.locked {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

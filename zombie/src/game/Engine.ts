@@ -742,7 +742,7 @@ export class HostSimulation {
 
   /** 追加の保存項目（拡張用） */
   protected saveExtra(): Record<string, unknown> {
-    return { weekly: this.weekly, mods: [...this.mods], locks: [...this.locks.entries()].map(([k, v]) => [k, v.levers]), survivors: this.survivors, notesRead: this.notesRead, runMode: this.runMode, rescue: this.rescue, rsites: this.rsites, sites: this.sites, siteSeq: this.siteSeq, jobs: this.jobs, jobSeq: this.jobSeq, radioDone: this.radioDone, vehicles: this.vehicles.map((v) => ({ ...v, seats: [-1, -1, -1], inp: null, spd: 0 })), vehSeq: this.vehSeq };
+    return { titansKilled: this.titansKilled, weekly: this.weekly, mods: [...this.mods], locks: [...this.locks.entries()].map(([k, v]) => [k, v.levers]), survivors: this.survivors, notesRead: this.notesRead, runMode: this.runMode, rescue: this.rescue, rsites: this.rsites, sites: this.sites, siteSeq: this.siteSeq, jobs: this.jobs, jobSeq: this.jobSeq, radioDone: this.radioDone, vehicles: this.vehicles.map((v) => ({ ...v, seats: [-1, -1, -1], inp: null, spd: 0 })), vehSeq: this.vehSeq };
   }
 
   /** セーブから再開：同じシードで世界を作り直し、変化と状態を戻す。ロビーの各スロットに保存された人を割り当てる */
@@ -766,6 +766,7 @@ export class HostSimulation {
     sim.notesRead = (data.extra as { notesRead?: number } | undefined)?.notesRead ?? 0;
     sim.mods = new Set(cleanMods((data.extra as { mods?: unknown } | undefined)?.mods));
     sim.weekly = (data.extra as { weekly?: string } | undefined)?.weekly ?? '';
+    sim.titansKilled = (data.extra as { titansKilled?: number } | undefined)?.titansKilled ?? 0;
     sim.survivors = (data.extra as { survivors?: string[] } | undefined)?.survivors ?? [];
     const lk = (data.extra as { locks?: [number, number[]][] } | undefined)?.locks;
     if (lk) sim.locks = new Map(lk.map(([k, v]) => [k, { levers: v, pulled: new Map() }]));
@@ -1137,6 +1138,7 @@ export class HostSimulation {
         won,
         run: this.runMode,
         notes: this.notesRead,
+        titans: this.titansKilled,
         mods: [...this.mods],
         ...(this.weekly ? { weekly: this.weekly } : {}),
         score: Math.round((this.day * 100 + this.players.reduce((a, q) => a + q.kills, 0) * 5 + (won ? 2000 : 0) + this.notesRead * 20) * modMult([...this.mods])),
@@ -2646,6 +2648,60 @@ export class HostSimulation {
     }
     const label = { cabin: '森の山小屋', city: '街の真ん中', car: '車ひとつ' }[c];
     this.events.push({ k: 'feed', cat: 'info', t: `始め方：${label}（${where}）— 拠点まで約 ${Math.round(Math.hypot(this.players[0].x / TILE - BASE_TX, this.players[0].y / TILE - BASE_TY))}m（地図の家の印）。夜までに安全な場所を確保しよう`, c: '#e0a33a' });
+  }
+
+  /** 倒した巨像の数（解放要素の条件） */
+  titansKilled = 0;
+
+  /** 解放した拠点の初期設備を付ける（新しいゲームの開始時。週替わりの挑戦では付けない） */
+  applyBaseUnlocks(refs: string[]): void {
+    const got: string[] = [];
+    const shared = (id: ItemId, n: number) => addItem(this.storage.shared, id, n);
+    if (refs.includes('bench2') && this.base.bench < 2) {
+      this.base.bench = 2;
+      got.push('作業台 Lv2');
+    }
+    if (refs.includes('garden') && this.base.garden < 1) {
+      this.base.garden = 1;
+      got.push('菜園');
+    }
+    if (refs.includes('storage') && this.base.storage < 1) {
+      this.base.storage = 1;
+      this.resizeStorage();
+      got.push('倉庫の拡張');
+    }
+    if (refs.includes('car')) {
+      const v = this.vehicles[0];
+      if (v) {
+        v.broken = false;
+        v.hp = v.maxHp;
+        v.fuel = Math.max(v.fuel, 80);
+        got.push('動くピックアップ');
+      }
+    }
+    if (refs.includes('gen')) {
+      for (const [x, y] of [[BASE_TX + 3, BASE_TY + 3], [BASE_TX - 3, BASE_TY + 3], [BASE_TX + 3, BASE_TY - 3]]) {
+        if (this.world.solid(x, y) || this.world.objAt(x, y)) continue;
+        const o: SimObj = { id: this.nextObjId++, kind: 'gen', tx: x, ty: y, hp: 250, maxHp: 250, ready: 1, regrowT: 0 };
+        this.world.setObj(o);
+        this.changed.add(o.id);
+        break;
+      }
+      shared('fuel', 2);
+      shared('electronics', 2);
+      got.push('発電機と燃料');
+    }
+    if (refs.includes('spikes')) {
+      shared('scrap', 16);
+      got.push('罠の材料');
+    }
+    if (refs.includes('meds')) {
+      shared('medkit', 2);
+      shared('bandage', 4);
+      got.push('救急箱');
+    }
+    this.storage.ver++;
+    if (got.length) this.events.push({ k: 'feed', cat: 'up', t: `解放した初期設備：${got.join('・')}`, c: '#c9e08a' });
   }
 
   /** 週替わりの挑戦の週（そうでなければ空） */
@@ -5057,6 +5113,7 @@ export class HostSimulation {
         addItem(c, 'bheart', 1);
       }
       for (const q of this.players) if (q.status === 'alive') this.gainXp(q, 2, 60);
+      this.titansKilled++;
       this.events.push({ k: 'banner', t: '巨像を倒した！', s: '伝説の武器と「巨像の心臓」が落ちた', c: '#f0c040', snd: 'clear' });
     } else if (z.elite) {
       const bag = this.groundBag(z.x, z.y);

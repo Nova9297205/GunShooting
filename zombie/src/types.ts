@@ -441,6 +441,8 @@ export interface GameResult {
   won?: boolean;
   /** 読んだ手記の数 */
   notes?: number;
+  /** 倒した巨像の数 */
+  titans?: number;
   /** ルールの変化と点数 */
   mods?: string[];
   score?: number;
