@@ -2534,3 +2534,22 @@ body > .achv-toasts {
     opacity: 0;
   }
 }
+
+/* ---------- 交易 ---------- */
+.islot .price {
+  position: absolute;
+  left: 3px;
+  top: 2px;
+  font-size: 10px;
+  font-weight: bold;
+  color: #e0c060;
+  text-shadow: 0 0 2px #000;
+}
+.islot .price.sell {
+  color: #9fd07f;
+}
+.trade-help {
+  font-size: 11px;
+  color: #b8b29a;
+  margin: 0 0 6px;
+}

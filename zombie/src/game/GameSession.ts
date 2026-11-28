@@ -5,6 +5,7 @@
 //   guest : 入力を送りつつ自機の移動・照準・射撃エフェクトをクライアント側予測で即時反映、
 //           他プレイヤー・ゾンビ・弾はスナップショット間を線形補間して描画
 // ============================================================
+import { TRADE_ID } from './trade';
 import { ACHVS, CODEX, markAchv, markCodex } from './achievements';
 import { isTouchDevice, TouchControls } from '../ui/TouchControls';
 import { clearSave, writeSave } from './save';
@@ -619,6 +620,7 @@ export class GameSession {
       sites: L.sites,
       rescue: L.rescue,
       npcs: L.npcs,
+      trader: L.trader,
       survivors: L.survivors,
       locks: L.locks,
       horde: L.horde,
@@ -1016,7 +1018,8 @@ export class GameSession {
     const ob = me.viewing ? this.world.objects.get(me.viewing) : undefined;
     this.invPanel.update({
       me,
-      cont: me.viewing && view.cont[me.viewing] ? { id: me.viewing, name: me.viewing >= VEHICLE.trunkBase ? '車のトランク' : (CONTAINER_NAMES[ob?.kind ?? 'bag'] ?? '入れ物'), slots: view.cont[me.viewing] } : null,
+      cont: me.viewing && view.cont[me.viewing] ? { id: me.viewing, name: me.viewing === TRADE_ID ? '商人の一団' : me.viewing >= VEHICLE.trunkBase ? '車のトランク' : (CONTAINER_NAMES[ob?.kind ?? 'bag'] ?? '入れ物'), slots: view.cont[me.viewing] } : null,
+      trade: me.viewing === TRADE_ID,
       storage: view.storage ?? this.storage,
       coop: view.players.length > 1,
       allies: view.players.filter((p) => p.id !== me.id && p.status === 'alive' && Math.hypot(p.x - me.x, p.y - me.y) < GIVE_RANGE).map((p) => ({ id: p.id, name: p.name })),
@@ -1273,6 +1276,8 @@ export class GameSession {
         return ally ? '[F] 肩車で窓を越える' : '[F] 窓をよじ登る（ひとりだと 4 秒・仲間がいればすぐ）';
       }
     }
+    const tr = this.prevView?.trader;
+    if (tr && me.veh === undefined && !me.viewing && Math.hypot(tr.x - me.x, tr.y - me.y) < 70) return `[F] 商人と取引する（所持 💰${me.coin ?? 0}）`;
     if (npc && me.veh === undefined) return npc.follow === me.id ? '[F] ここで待たせる' : '[F] 生存者に声をかける（ついてくる。拠点まで連れて帰ると、毎朝物資を作ってくれる）';
     if (me.veh !== undefined) return me.seat === 0 ? '[F] 降りる ・ 移動キーの方向へ走る（後ろへ倒すと U ターン・ぶつかると自動で切り返し）' : '[F] 降りる ・ 窓から撃てる';
     let nv: VehicleSnap | null = null;

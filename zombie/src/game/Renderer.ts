@@ -752,6 +752,36 @@ export class Renderer {
       ctx.fillStyle = n.hp > 40 ? '#7fd07f' : '#e07a60';
       ctx.fillRect(n.x - 15, n.y + 22, 30 * Math.max(0, n.hp) / 100, 4);
     }
+    // 交易：商人の一団（荷車と商人）
+    if (view.trader) {
+      const t = view.trader;
+      ctx.save();
+      ctx.translate(t.x + 34, t.y);
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      ctx.fillRect(-26, -14, 56, 34);
+      ctx.fillStyle = '#6b4a2a';
+      ctx.fillRect(-28, -18, 56, 32);
+      ctx.fillStyle = '#c9b48a';
+      ctx.fillRect(-24, -24, 48, 14);
+      ctx.fillStyle = '#a3402e';
+      for (let k = -24; k < 24; k += 12) ctx.fillRect(k, -24, 6, 14);
+      ctx.fillStyle = '#2a2018';
+      ctx.beginPath();
+      ctx.arc(-18, 16, 6, 0, Math.PI * 2);
+      ctx.arc(18, 16, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      const fake = { id: 1999, x: t.x, y: t.y, bodyAngle: Math.PI / 2, aim: Math.PI / 2, status: 'alive', tool: 0, hp: 100, maxHp: 100, bag: [], prim: null, sec: null } as unknown as PlayerSnap;
+      this.art.drawPlayer(ctx, fake, '#d8b060', this.getPAnim(1999), this.time);
+      ctx.font = `bold 10px ${UI}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(0,0,0,0.8)';
+      ctx.strokeText('商人の一団 [F] 取引', t.x + 16, t.y - 34);
+      ctx.fillStyle = '#e0c060';
+      ctx.fillText('商人の一団 [F] 取引', t.x + 16, t.y - 34);
+    }
     for (const ob of tall) this.art.drawTallObject(ctx, ob, this.time, ob.kind === 'turret' ? fx.turretAim.get(ob.id) : undefined);
     this.drawParticles(fx, false);
     if (o.build) this.drawBuildGhost(o.build, visible);

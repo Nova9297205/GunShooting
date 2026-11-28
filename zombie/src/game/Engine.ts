@@ -104,6 +104,7 @@ import { NOTES } from './notes';
 import { cleanMods, MODS, type ModId, modMult } from './mods';
 import { TUT_ALL, TUT_BUILD, TUT_CRAFT, TUT_DANGER, TUT_DRIVE, TUT_EVERY, TUT_HORDE, TUT_JOB, TUT_PART, TUT_REWARD, TUT_SEARCH, TUT_SLEEP, TUT_STEPS, TUT_UPGRADE, TUT2_ALL, TUT2_REWARD, TUT2_STEPS } from './tutorial';
 import { ACHVS, emptyRun, type RunStats } from './achievements';
+import { buyLot, buyPrice, sellPrice, TRADE_ID, traderDay, traderStock } from './trade';
 import { BUILD_ID_START, type DistrictKind, districtAt, directionName, EDGE_BAND, edgeDistance, generateWorld, type Location, locationAt, objIsSolid, tierAtDistance, TileWorld } from './world';
 
 interface SimPlayer extends PlayerSnap {
@@ -358,7 +359,7 @@ export interface SaveData {
     tool: number;
     kills: number;
     xp: number[];
-    body?: { fatigue: number; cold: number; bleed: boolean; frac: number; fracT: number; pack?: ItemId; mel?: Slot; home?: { x: number; y: number }; tut?: number; job?: string };
+    body?: { fatigue: number; cold: number; bleed: boolean; frac: number; fracT: number; pack?: ItemId; mel?: Slot; home?: { x: number; y: number }; tut?: number; job?: string; coin?: number };
   }[];
   extra?: Record<string, unknown>;
 }
@@ -735,7 +736,7 @@ export class HostSimulation {
         tool: p.tool,
         kills: p.kills,
         xp: p.xp,
-        body: { fatigue: p.fatigue ?? 0, cold: p.cold ?? 0, bleed: !!p.bleed, frac: p.frac ?? 0, fracT: p.fracT ?? 0, pack: p.pack, mel: p.mel, home: p.home, tut: p.tut ?? 0, job: p.job },
+        body: { fatigue: p.fatigue ?? 0, cold: p.cold ?? 0, bleed: !!p.bleed, frac: p.frac ?? 0, fracT: p.fracT ?? 0, pack: p.pack, mel: p.mel, home: p.home, tut: p.tut ?? 0, job: p.job, coin: p.coin ?? 0 },
       })),
       extra: this.saveExtra(),
     };
@@ -743,7 +744,7 @@ export class HostSimulation {
 
   /** 追加の保存項目（拡張用） */
   protected saveExtra(): Record<string, unknown> {
-    return { ach: { run: this.run, got: [...this.achGot], codex: [...this.codexGot] }, titansKilled: this.titansKilled, weekly: this.weekly, mods: [...this.mods], locks: [...this.locks.entries()].map(([k, v]) => [k, v.levers]), survivors: this.survivors, notesRead: this.notesRead, runMode: this.runMode, rescue: this.rescue, rsites: this.rsites, sites: this.sites, siteSeq: this.siteSeq, jobs: this.jobs, jobSeq: this.jobSeq, radioDone: this.radioDone, vehicles: this.vehicles.map((v) => ({ ...v, seats: [-1, -1, -1], inp: null, spd: 0 })), vehSeq: this.vehSeq };
+    return { trader: this.trader, tstock: this.trader ? this.contents.get(TRADE_ID) : undefined, ach: { run: this.run, got: [...this.achGot], codex: [...this.codexGot] }, titansKilled: this.titansKilled, weekly: this.weekly, mods: [...this.mods], locks: [...this.locks.entries()].map(([k, v]) => [k, v.levers]), survivors: this.survivors, notesRead: this.notesRead, runMode: this.runMode, rescue: this.rescue, rsites: this.rsites, sites: this.sites, siteSeq: this.siteSeq, jobs: this.jobs, jobSeq: this.jobSeq, radioDone: this.radioDone, vehicles: this.vehicles.map((v) => ({ ...v, seats: [-1, -1, -1], inp: null, spd: 0 })), vehSeq: this.vehSeq };
   }
 
   /** セーブから再開：同じシードで世界を作り直し、変化と状態を戻す。ロビーの各スロットに保存された人を割り当てる */
@@ -768,6 +769,11 @@ export class HostSimulation {
     sim.mods = new Set(cleanMods((data.extra as { mods?: unknown } | undefined)?.mods));
     sim.weekly = (data.extra as { weekly?: string } | undefined)?.weekly ?? '';
     sim.titansKilled = (data.extra as { titansKilled?: number } | undefined)?.titansKilled ?? 0;
+    const tx = data.extra as { trader?: { x: number; y: number } | null; tstock?: (Slot | null)[] } | undefined;
+    if (tx?.trader && tx.tstock) {
+      sim.trader = tx.trader;
+      sim.contents.set(TRADE_ID, tx.tstock);
+    }
     const ach = (data.extra as { ach?: { run?: Partial<RunStats>; got?: string[]; codex?: string[] } } | undefined)?.ach;
     if (ach) {
       sim.run = { ...emptyRun(), ...(ach.run ?? {}) };
@@ -989,6 +995,7 @@ export class HostSimulation {
       jobs: this.jobs,
       sites: [...this.sites, ...this.rsites].map((x) => ({ id: x.id, kind: x.kind, name: x.name, tx: x.tx, ty: x.ty, crate: x.crate, ...(x.done ? { done: true } : {}) })),
       rescue: this.rescueSnap(),
+      ...(this.trader ? { trader: { x: Math.round(this.trader.x), y: Math.round(this.trader.y) } } : {}),
       ...(this.npcs.length ? { npcs: this.npcs.map((n) => ({ id: n.id, x: Math.round(n.x), y: Math.round(n.y), a: r2(n.a), hp: Math.round(n.hp), role: n.role, follow: n.follow })) } : {}),
       ...(this.survivors.length ? { survivors: this.survivors } : {}),
       ...(this.locks.size ? { locks: [...this.locks.keys()] } : {}),
@@ -1028,6 +1035,7 @@ export class HostSimulation {
         shots: p.shots,
         swings: p.swings,
         kills: p.kills,
+        ...(p.coin ? { coin: p.coin } : {}),
         searchId: p.search ? p.search.cid : 0,
         searchP: p.search ? r2(p.search.t / p.search.dur) : 0,
         viewing: p.viewing,
@@ -1097,6 +1105,7 @@ export class HostSimulation {
     this.updateNpcs(dt);
     if (this.lit.length || this.alarms.length) this.updatePower(dt);
     this.updateSites(dt);
+    if (this.trader && this.minute() >= 18 * 60) this.traderLeave();
     if ((this.achT -= dt) <= 0) {
       this.achT = 1;
       this.achTick();
@@ -1259,6 +1268,8 @@ export class HostSimulation {
       }
       this.hordeReward = false;
       this.powerDown();
+      if (this.trader) this.traderLeave();
+      if (traderDay(this.day)) this.traderArrive();
       // 救助の朝：生き残っていればクリア（少し間をおいて結果へ）
       if (this.rescue.day > 0 && this.day >= this.rescue.day) {
         this.winT = 7;
@@ -1430,7 +1441,9 @@ export class HostSimulation {
       }
     }
     // 中身を見ている入れ物から離れたら閉じる
-    if (p.viewing >= VEHICLE.trunkBase) {
+    if (p.viewing === TRADE_ID) {
+      if (!this.trader || Math.hypot(this.trader.x - p.x, this.trader.y - p.y) > 110) p.viewing = 0;
+    } else if (p.viewing >= VEHICLE.trunkBase) {
       const v = this.vehicles.find((q) => trunkId(q) === p.viewing);
       if (!v || Math.hypot(v.x - p.x, v.y - p.y) > 110 || Math.abs(v.spd) > 40) p.viewing = 0;
     } else if (p.viewing) {
@@ -1759,6 +1772,7 @@ export class HostSimulation {
       case 'take': {
         // 入れ物 → バックパック
         if (n(a) !== p.viewing) return;
+        if (p.viewing === TRADE_ID) return this.tradeOp(p, 'take', n(b));
         const c = this.contents.get(p.viewing);
         const s = c?.[n(b)];
         if (!c || !s) return;
@@ -1770,7 +1784,7 @@ export class HostSimulation {
         break;
       }
       case 'takeall': {
-        if (n(a) !== p.viewing) return;
+        if (n(a) !== p.viewing || p.viewing === TRADE_ID) return;
         const c = this.contents.get(p.viewing);
         if (!c) return;
         let any = false;
@@ -1789,6 +1803,7 @@ export class HostSimulation {
       case 'put': {
         // バックパック → 入れ物
         if (n(a) !== p.viewing) return;
+        if (p.viewing === TRADE_ID) return this.tradeOp(p, 'put', n(b));
         const c = this.contents.get(p.viewing);
         const s = p.bag[n(b)];
         if (!c || !s) return;
@@ -2670,6 +2685,48 @@ export class HostSimulation {
 
   /** 倒した巨像の数（解放要素の条件） */
   titansKilled = 0;
+  /** 交易：拠点に来ている商人（いなければ null） */
+  trader: { x: number; y: number } | null = null;
+  private traderArrive(): void {
+    this.trader = { x: (CAMPFIRE_TILE.x - 4 + 0.5) * TILE, y: (CAMPFIRE_TILE.y + 1.5) * TILE };
+    this.contents.set(TRADE_ID, traderStock(this.day));
+    this.events.push({ k: 'feed', cat: 'loot', t: '商人の一団が拠点に来た（夕方 18 時まで）— 貴重品・余った物を 💰 に替えて、弾や珍しい物と交換できる', c: '#e0c060', snd: 'alarm' });
+  }
+  private traderLeave(): void {
+    this.trader = null;
+    this.contents.delete(TRADE_ID);
+    for (const p of this.players) if (p.viewing === TRADE_ID) p.viewing = 0;
+    this.events.push({ k: 'feed', cat: 'info', t: '商人の一団は去った（次は 3 日後）', c: '#aab4c8' });
+  }
+  /** 商人と売り買い：put＝売る、take＝買う */
+  private tradeOp(p: SimPlayer, cmd: string, i: number): void {
+    const c = this.contents.get(TRADE_ID);
+    if (!c) return;
+    if (cmd === 'put') {
+      const s = p.bag[i];
+      if (!s) return;
+      const v = sellPrice(s.id);
+      if (v <= 0) return this.pop(p, `${ITEMS[s.id].name}は買い取ってもらえない`, '#c87a6a', 'error');
+      const total = v * s.n;
+      p.bag[i] = null;
+      p.coin = (p.coin ?? 0) + total;
+      addItem(c, s.id, s.n, s.w);
+      this.pop(p, `売った：${ITEMS[s.id].name}×${s.n}  +💰${total}`, '#e0c060', 'loot');
+    } else if (cmd === 'take') {
+      const s = c[i];
+      if (!s) return;
+      const lot = buyLot(s);
+      if ((p.coin ?? 0) < lot.price) return this.pop(p, `💰 が足りない（${lot.price} 必要・所持 ${p.coin ?? 0}）`, '#c87a6a', 'error');
+      const left = addItem(p.bag, s.id, lot.n, s.w);
+      if (left === lot.n) return this.pop(p, this.fullMsg(p), '#c87a6a');
+      const got = lot.n - left;
+      const price = buyPrice(s) * got;
+      p.coin = (p.coin ?? 0) - price;
+      s.n -= got;
+      if (s.n <= 0) c[i] = null;
+      this.pop(p, `買った：${ITEMS[s.id].name}${got > 1 ? `×${got}` : ''}  -💰${price}`, '#e0c060', 'loot');
+    }
+  }
   /** 実績と図鑑：この回の記録、この回で取った実績・図鑑（知らせたもの） */
   run: RunStats = emptyRun();
   achGot = new Set<string>();
@@ -3265,6 +3322,10 @@ export class HostSimulation {
     if (p.viewing || p.storage) {
       p.viewing = 0;
       p.storage = 0;
+      return;
+    }
+    if (!p.veh && this.trader && Math.hypot(this.trader.x - p.x, this.trader.y - p.y) < 70) {
+      p.viewing = TRADE_ID;
       return;
     }
     if (p.veh) {

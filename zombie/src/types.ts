@@ -158,6 +158,8 @@ export interface PlayerSnap extends MoveBody {
   tut?: number;
   /** 職業 */
   job?: string;
+  /** 交易の所持金 */
+  coin?: number;
   /** 背負っているリュック（バッグのマスと重さが増える） */
   pack?: ItemId;
   /** 装備している近接武器（耐久は w.mag に入れる） */
@@ -338,6 +340,8 @@ export interface ViewState {
   rescued?: boolean;
   /** 救出を待つ生存者（ついてくる人） */
   npcs?: { id: number; x: number; y: number; a: number; hp: number; role: string; follow: number }[];
+  /** 交易：拠点に来ている商人 */
+  trader?: { x: number; y: number };
   /** 二人でレバーを引くまで閉じている箱（ID） */
   locks?: number[];
   /** 拠点にいる生存者の役割 */
