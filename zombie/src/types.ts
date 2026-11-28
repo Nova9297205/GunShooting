@@ -495,7 +495,9 @@ export interface GameResult {
   weekly?: string;
   run?: RunMode;
   /** 治療薬のエンディング（救助とは別の記録） */
-  ending?: 'cure';
+  ending?: 'cure' | 'goal';
+  /** シナリオで遊んだときの名前 */
+  scenario?: string;
   /** 1 日ごとの振り返り（最後の 30 日分） */
   journal?: { day: number; lines: string[] }[];
   players: { id: number; name: string; kills: number; value: number; xp: number[] }[];

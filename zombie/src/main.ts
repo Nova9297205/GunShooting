@@ -17,6 +17,7 @@ import type { SaveData } from './game/Engine';
 import type { GameMode, ObjKind, GameResult, LobbyPlayer, RunMode, StartInfo } from './types';
 import { cleanMods, MODS, modMult } from './game/mods';
 import { loadWeekly, saveWeekly, type Weekly, weeklyFor } from './game/weekly';
+import { decodeScenario, encodeScenario, goalText, type Scenario } from './game/scenario';
 import { isUnlocked, recordRun, UNLOCKS, unlockedIds } from './game/unlocks';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -299,14 +300,23 @@ function startSession(m: GameMode, info: StartInfo, localId: number, sim?: HostS
 
 /** ソロ/ホスト：シミュレーションを作って開始 */
 function startAsHost(m: 'solo' | 'host', players: LobbyPlayer[], save: SaveData | null = null, weekly: Weekly | null = null): void {
-  const sim = save ? HostSimulation.fromSave(players, save) : new HostSimulation(players, weekly ? weekly.seed : (Math.random() * 0x7fffffff) | 0);
+  const sc = !save && !weekly ? activeScenario : null;
+  const sim = save ? HostSimulation.fromSave(players, save) : new HostSimulation(players, weekly ? weekly.seed : sc ? sc.seed : (Math.random() * 0x7fffffff) | 0);
   if (!save) {
     // 週替わりの挑戦：誰でも同じ地図・同じ条件（30 日モード）
     sim.setRunMode(weekly ? 'd30' : runMode);
     sim.setMods(weekly ? weekly.mods : runMods);
     sim.setStart(weekly ? weekly.start : runStart);
     if (weekly) sim.weekly = weekly.key;
-    else sim.applyBaseUnlocks(baseUnlocks());
+    else if (sc) {
+      // シナリオ：コードの条件どおり（解放の初期設備は付けない）
+      sim.setRunMode(sc.run);
+      sim.setMods(sc.mods);
+      sim.setStart(sc.start);
+      sim.scenName = sc.name;
+      if (sc.goal === 'days' || sc.goal === 'kills') sim.scen = { name: sc.name, goal: sc.goal, n: sc.n };
+      sim.events.push({ k: 'banner', t: `シナリオ「${sc.name}」`, s: `目標：${goalText(sc)}`, c: '#f0d070', snd: 'day' });
+    } else sim.applyBaseUnlocks(baseUnlocks());
   }
   // 続きからのときは、生成直後からの変化をすべてゲストに渡す
   const info: StartInfo = save ? { players, seed: sim.seed, ...sim.fullWorldDiff() } : { players, seed: sim.seed, ...sim.fullWorldDiff() };
@@ -398,9 +408,11 @@ function showResult(r: GameResult): void {
   else audio.gameOver();
   const head = $('result-head');
   const cured = r.ending === 'cure';
-  head.textContent = cured ? 'CURED' : r.won ? 'RESCUED' : 'K.I.A.';
+  head.textContent = r.ending === 'goal' ? 'CLEAR' : cured ? 'CURED' : r.won ? 'RESCUED' : 'K.I.A.';
   head.classList.toggle('won', !!r.won);
-  $('result-sub').textContent = cured
+  $('result-sub').textContent = r.ending === 'goal'
+    ? `シナリオ「${r.scenario ?? ''}」の目標を達成した！（DAY ${r.day}）`
+    : cured
     ? `治療薬の製法を世界へ送った！（${r.run === 'd30' ? '30日モード' : '期限なしモード'}・DAY ${r.day}・手記 ${r.notes ?? 0}/24）`
     : r.won
     ? `救助ヘリで脱出した！（${r.run === 'd30' ? '30日モード' : '期限なしモード'}・DAY ${r.day}・手記 ${r.notes ?? 0}/24）`
@@ -731,6 +743,54 @@ $('btn-result-back').addEventListener('click', () => {
 
 const roomParam = new URLSearchParams(location.search).get('room');
 if (roomParam) $<HTMLInputElement>('input-code').value = roomParam.toUpperCase();
+
+// ---------------- シナリオ ----------------
+let activeScenario: Scenario | null = null;
+function renderScenario(): void {
+  const el = document.getElementById('scen-active');
+  if (el) el.textContent = activeScenario ? `適用中：「${activeScenario.name}」 ${goalText(activeScenario)}（ソロ出撃・部屋を作るで始まる）` : '';
+}
+{
+  const box = document.getElementById('scen-mods');
+  if (box) box.innerHTML = MODS.map((d) => `<label class="scen-mod"><input type="checkbox" value="${d.id}" /> ${d.name}</label>`).join('');
+  document.getElementById('btn-scen-make')?.addEventListener('click', () => {
+    const seedIn = $<HTMLInputElement>('scen-seed').value.trim();
+    const seed = /^\d+$/.test(seedIn) ? Number(seedIn) >>> 0 : (Math.random() * 0x7fffffff) | 0;
+    $<HTMLInputElement>('scen-seed').value = String(seed);
+    const goal = $<HTMLSelectElement>('scen-goal').value as Scenario['goal'];
+    const sc: Scenario = {
+      name: $<HTMLInputElement>('scen-name').value.trim() || 'シナリオ',
+      seed,
+      start: $<HTMLSelectElement>('scen-start').value as Scenario['start'],
+      run: $<HTMLSelectElement>('scen-run').value as Scenario['run'],
+      mods: [...document.querySelectorAll<HTMLInputElement>('#scen-mods input:checked')].map((i) => i.value) as Scenario['mods'],
+      goal,
+      ...(goal === 'days' || goal === 'kills' ? { n: Number($<HTMLInputElement>('scen-n').value) || 10 } : {}),
+    };
+    const code = encodeScenario(sc);
+    $<HTMLInputElement>('scen-out').value = code;
+    activeScenario = decodeScenario(code);
+    renderScenario();
+  });
+  document.getElementById('btn-scen-copy')?.addEventListener('click', () => {
+    const v = $<HTMLInputElement>('scen-out').value;
+    if (v) void navigator.clipboard?.writeText(v).catch(() => {});
+  });
+  document.getElementById('btn-scen-load')?.addEventListener('click', () => {
+    const sc = decodeScenario($<HTMLInputElement>('scen-code').value);
+    if (!sc) {
+      setStatus('title-status', 'シナリオのコードが読めません（コピーが欠けていないか確かめてください）', true);
+      return;
+    }
+    activeScenario = sc;
+    setStatus('title-status', `シナリオ「${sc.name}」を読み込みました：${goalText(sc)}`);
+    renderScenario();
+  });
+  document.getElementById('btn-scen-clear')?.addEventListener('click', () => {
+    activeScenario = null;
+    renderScenario();
+  });
+}
 
 show('title');
 

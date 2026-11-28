@@ -484,7 +484,7 @@ export class HostSimulation {
   result: GameResult | null = null;
   gameOver = false;
 
-  private events: GameEvent[] = [];
+  events: GameEvent[] = [];
   private changed = new Set<number>();
   private removed: number[] = [];
   /** 開始時から変化したオブジェクト・取り除かれたオブジェクト（セーブ・再接続でワールドを再現する） */
@@ -701,7 +701,7 @@ export class HostSimulation {
 
   /** 追加の保存項目（拡張用） */
   protected saveExtra(): Record<string, unknown> {
-    return { journal: this.journal, known: [...this.known], bcs: this.bcs, bcSeq: this.bcSeq, bcObj: this.bcObj, cure: this.cure, zones: this.world.zones, zoneSeq: this.zoneSeq, people: this.people, morale: this.morale, rep: this.rep, raid: this.raid, trader: this.trader, tstock: this.trader ? this.contents.get(TRADE_ID) : undefined, ach: { run: this.run, got: [...this.achGot], codex: [...this.codexGot] }, titansKilled: this.titansKilled, weekly: this.weekly, mods: [...this.mods], locks: [...this.locks.entries()].map(([k, v]) => [k, v.levers]), survivors: this.survivors, notesRead: this.notesRead, runMode: this.runMode, rescue: this.rescue, rsites: this.rsites, sites: this.sites, siteSeq: this.siteSeq, jobs: this.jobs, jobSeq: this.jobSeq, radioDone: this.radioDone, vehicles: this.vehicles.map((v) => ({ ...v, seats: v.seats.map(() => -1), inp: null, spd: 0 })), vehSeq: this.vehSeq };
+    return { scen: this.scen, scenName: this.scenName, journal: this.journal, known: [...this.known], bcs: this.bcs, bcSeq: this.bcSeq, bcObj: this.bcObj, cure: this.cure, zones: this.world.zones, zoneSeq: this.zoneSeq, people: this.people, morale: this.morale, rep: this.rep, raid: this.raid, trader: this.trader, tstock: this.trader ? this.contents.get(TRADE_ID) : undefined, ach: { run: this.run, got: [...this.achGot], codex: [...this.codexGot] }, titansKilled: this.titansKilled, weekly: this.weekly, mods: [...this.mods], locks: [...this.locks.entries()].map(([k, v]) => [k, v.levers]), survivors: this.survivors, notesRead: this.notesRead, runMode: this.runMode, rescue: this.rescue, rsites: this.rsites, sites: this.sites, siteSeq: this.siteSeq, jobs: this.jobs, jobSeq: this.jobSeq, radioDone: this.radioDone, vehicles: this.vehicles.map((v) => ({ ...v, seats: v.seats.map(() => -1), inp: null, spd: 0 })), vehSeq: this.vehSeq };
   }
 
   /** セーブから再開：同じシードで世界を作り直し、変化と状態を戻す。ロビーの各スロットに保存された人を割り当てる */
@@ -727,6 +727,8 @@ export class HostSimulation {
     sim.weekly = (data.extra as { weekly?: string } | undefined)?.weekly ?? '';
     sim.titansKilled = (data.extra as { titansKilled?: number } | undefined)?.titansKilled ?? 0;
     {
+      sim.scen = (data.extra as { scen?: HostSimulation['scen'] } | undefined)?.scen ?? null;
+      sim.scenName = (data.extra as { scenName?: string } | undefined)?.scenName ?? '';
       sim.journal = (data.extra as { journal?: { day: number; lines: string[] }[] } | undefined)?.journal ?? [];
       sim.known = new Set((data.extra as { known?: string[] } | undefined)?.known ?? []);
       const bx = data.extra as { bcs?: Broadcast[]; bcSeq?: number; bcObj?: number } | undefined;
@@ -1110,6 +1112,10 @@ export class HostSimulation {
 
   step(dt: number): void {
     if (this.gameOver) return;
+    if (this.goalT > 0) {
+      this.goalT -= dt;
+      if (this.goalT <= 0) return this.finish(true, 'goal');
+    }
     if (this.cureT > 0) {
       this.cureT -= dt;
       if (this.cureT <= 0) return this.finish(true, 'cure');
@@ -1134,6 +1140,7 @@ export class HostSimulation {
     this.updateZones(dt);
     this.updateTurrets(dt);
     this.updateBroadcast();
+    this.checkScenario(dt);
     if ((this.achT -= dt) <= 0) {
       this.achT = 1;
       this.achTick();
@@ -1184,11 +1191,11 @@ export class HostSimulation {
   }
 
   /** 終わり：救助された（won）／全滅 */
-  private finish(won: boolean, ending: 'rescue' | 'cure' = 'rescue'): void {
+  private finish(won: boolean, ending: 'rescue' | 'cure' | 'goal' = 'rescue'): void {
     {
       this.run.won = won && ending === 'rescue';
       this.run.cured = won && ending === 'cure';
-      if (won) this.codex('ending', ending === 'cure' ? 'cure' : this.runMode === 'd30' ? 'rescue-d30' : 'rescue-endless');
+      if (won && ending !== 'goal') this.codex('ending', ending === 'cure' ? 'cure' : this.runMode === 'd30' ? 'rescue-d30' : 'rescue-endless');
       this.achTick();
       this.gameOver = true;
       this.result = {
@@ -1197,6 +1204,8 @@ export class HostSimulation {
         run: this.runMode,
         journal: this.journal.slice(-30),
         ...(won && ending === 'cure' ? { ending: 'cure' as const } : {}),
+        ...(won && ending === 'goal' ? { ending: 'goal' as const } : {}),
+        ...(this.scenName ? { scenario: this.scenName } : {}),
         notes: this.notesRead,
         titans: this.titansKilled,
         mods: [...this.mods],
@@ -3672,6 +3681,24 @@ export class HostSimulation {
 
   /** 週替わりの挑戦の週（そうでなければ空） */
   weekly = '';
+  /** シナリオ（コードで共有した遊び方）：名前と目標 */
+  /** シナリオの名前（結果に残す） */
+  scenName = '';
+  scen: { name: string; goal: 'rescue' | 'cure' | 'days' | 'kills'; n?: number } | null = null;
+  private scenT = 0;
+  /** シナリオの目標（日数・撃破数）を満たしたら勝ち */
+  private checkScenario(dt: number): void {
+    const sc = this.scen;
+    if (!sc || (this.scenT -= dt) > 0) return;
+    this.scenT = 1;
+    const kills = this.players.reduce((a, q) => a + q.kills, 0);
+    const done = sc.goal === 'days' ? this.day > (sc.n ?? 10) || (this.day === (sc.n ?? 10) && this.phase === 'night' && this.minute() >= 22 * 60) : sc.goal === 'kills' ? kills >= (sc.n ?? 200) : false;
+    if (!done) return;
+    this.events.push({ k: 'banner', t: 'シナリオの目標を達成', s: `「${sc.name}」— ${sc.goal === 'days' ? `${sc.n} 日を生き延びた` : `感染体を ${sc.n} 体倒した`}`, c: '#f0d070', snd: 'clear' });
+    this.scen = null;
+    this.goalT = 5;
+  }
+  private goalT = 0;
 
   /** ルールの変化（新しいゲームの開始時に選ぶ） */
   mods = new Set<ModId>();

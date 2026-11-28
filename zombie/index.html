@@ -64,6 +64,25 @@
             <summary class="field-label">ルールの変化 <i>難しくするほど点数アップ</i> <b id="mods-mult">×1</b> <span id="mods-list"></span></summary>
             <div class="mods-chips" id="mods-chips"></div>
           </details>
+          <details class="mods-row scen-row" id="scen-row">
+            <summary class="field-label">シナリオ <i>条件と目標をコードで共有</i> <span id="scen-active"></span></summary>
+            <div class="scen-box">
+              <div class="scen-load">
+                <input id="scen-code" class="code-input scen-input" placeholder="DN1-…（シナリオのコード）" autocomplete="off" spellcheck="false" />
+                <button id="btn-scen-load" class="btn small">読み込む</button>
+                <button id="btn-scen-clear" class="btn small ghost">解除</button>
+              </div>
+              <div class="scen-edit">
+                <label>名前 <input id="scen-name" maxlength="24" value="わたしのシナリオ" /></label>
+                <label>地図の種 <input id="scen-seed" placeholder="空なら新しく" inputmode="numeric" /></label>
+                <label>始め方 <select id="scen-start"><option value="base">拠点</option><option value="cabin">森の山小屋</option><option value="city">街の真ん中</option><option value="car">車ひとつ</option></select></label>
+                <label>モード <select id="scen-run"><option value="d30">30 日で救助</option><option value="endless">期限なし</option></select></label>
+                <label>目標 <select id="scen-goal"><option value="rescue">救助される</option><option value="cure">治療薬</option><option value="days">日数を生き延びる</option><option value="kills">感染体を倒す</option></select> <input id="scen-n" type="number" min="3" max="5000" value="10" /></label>
+                <div class="scen-mods" id="scen-mods"></div>
+                <div class="scen-load"><button id="btn-scen-make" class="btn small primary">コードを作る</button><input id="scen-out" class="code-input scen-input" readonly placeholder="ここにコードが出る" /><button id="btn-scen-copy" class="btn small">コピー</button></div>
+              </div>
+            </div>
+          </details>
           <div class="mode-grid">
             <button id="btn-solo" class="btn mode">
               <b>ソロ出撃</b>

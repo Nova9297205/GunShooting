@@ -2610,3 +2610,58 @@ body > .achv-toasts {
 .rj-day span {
   color: #bdb79e;
 }
+
+/* ---------- シナリオ ---------- */
+.scen-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 6px 0;
+  font-size: 12px;
+}
+.scen-load {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.scen-input {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px !important;
+  letter-spacing: 0 !important;
+}
+.scen-edit {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 10px;
+}
+.scen-edit label {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  color: #bdb79e;
+}
+.scen-edit input:not([type='checkbox']),
+.scen-edit select {
+  flex: 1;
+  min-width: 0;
+  background: #15170f;
+  color: #e6e1cc;
+  border: 1px solid rgba(224, 163, 58, 0.35);
+  padding: 3px 5px;
+}
+.scen-edit #scen-n {
+  max-width: 70px;
+}
+.scen-mods,
+.scen-edit .scen-load {
+  grid-column: 1 / -1;
+}
+.scen-mods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+#scen-active {
+  color: #f0d070;
+}
