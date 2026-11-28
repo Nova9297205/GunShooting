@@ -128,6 +128,9 @@ export const ZOMBIE_SENSE = {
 
 // ---------------- オブジェクト / 建築 ----------------
 export const OBJ_HP: Record<ObjKind, number> = {
+  manhole: 1,
+  stairs: 1,
+  ladder: 1,
   tree: 60,
   car: 140,
   crate: 1,

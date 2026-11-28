@@ -133,6 +133,49 @@ export class VectorArt implements ArtSet {
     const y = o.ty * TILE;
     const cx = x + TILE / 2;
     const cy = y + TILE / 2;
+    // 地下の出入口：マンホール・駅の階段・はしご
+    if (o.kind === 'manhole') {
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      ctx.beginPath();
+      ctx.arc(cx + 1, cy + 2, 15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#4a4c4e';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#2a2c2e';
+      ctx.lineWidth = 2;
+      for (let k = -8; k <= 8; k += 4) {
+        ctx.beginPath();
+        ctx.moveTo(cx - 10, cy + k);
+        ctx.lineTo(cx + 10, cy + k);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = '#6a6c6e';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 14, 0, Math.PI * 2);
+      ctx.stroke();
+      return true;
+    }
+    if (o.kind === 'stairs' || o.kind === 'ladder') {
+      ctx.fillStyle = o.kind === 'stairs' ? '#1c1e22' : 'rgba(10,10,12,0.8)';
+      ctx.fillRect(x + 4, y + 4, TILE - 8, TILE - 8);
+      ctx.strokeStyle = o.kind === 'stairs' ? '#8a8c90' : '#9a7a4a';
+      ctx.lineWidth = 2;
+      for (let k = 0; k < 4; k++) {
+        ctx.beginPath();
+        ctx.moveTo(x + 8, y + 9 + k * 7);
+        ctx.lineTo(x + TILE - 8, y + 9 + k * 7);
+        ctx.stroke();
+      }
+      if (o.kind === 'stairs') {
+        ctx.fillStyle = '#e0c060';
+        ctx.font = 'bold 10px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('M', cx, y + 2);
+      }
+      return true;
+    }
     // 細かく描いたプロップ（キャッシュ）＋動く要素（未探索の光る縁）
     if (drawProp(ctx, o)) {
       if (o.ready && (o.kind === 'wcase' || o.kind === 'mcrate')) {

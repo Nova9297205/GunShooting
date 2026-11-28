@@ -151,6 +151,8 @@ const ZONE_STYLE: Record<string, { name: string; fill: string; line: string; gro
 };
 
 export class Renderer {
+  /** 地下（下水道・地下鉄）を描く：いつも真っ暗 */
+  underground = false;
   art: ArtSet = new VectorArt();
   private ctx: CanvasRenderingContext2D;
   w = 0;
@@ -726,7 +728,7 @@ export class Renderer {
     }
 
     // ---- 視界（レイキャスト）：自分と仲間の視界を合算 ----
-    const dark = darknessAt(view.minute);
+    const dark = this.underground ? 1 : darknessAt(view.minute);
     this.updateVision(view, dark);
     const vis = this.vision;
     const zombiesSeen = view.zombies.filter((z) => vis.isVisible(z.x, z.y));
@@ -3979,6 +3981,13 @@ export class Renderer {
     ctx.restore();
     this.drawMapRoutes(ctx, X, Y, s);
     this.drawZonesMap(view, X, Y, s, true);
+    // 地下の出入口（マンホール・地下鉄の駅・地下のはしご）
+    for (const o of this.world.objects.values()) {
+      if (o.kind !== 'manhole' && o.kind !== 'stairs' && o.kind !== 'ladder') continue;
+      if (!this.underground && !this.vision.explored[o.ty * MAP_W + o.tx]) continue;
+      ctx.fillStyle = o.kind === 'stairs' ? '#e0c060' : '#9fb0c8';
+      ctx.fillRect(X(o.tx + 0.5) - 2, Y(o.ty + 0.5) - 2, 4, 4);
+    }
     const searched = this.searchStats();
     this.world.locations.forEach((loc, i) => {
       if (loc.kind === 'base' || !this.locExplored(loc)) return;

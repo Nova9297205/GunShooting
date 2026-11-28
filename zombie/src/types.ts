@@ -34,6 +34,10 @@ export interface RescueSnap {
 
 /** マップ上のオブジェクト種別（設備・家具・入れ物・ドアなど） */
 export type ObjKind =
+  // 地上と地下の出入口（マンホール・駅の階段）と、地下のはしご
+  | 'manhole'
+  | 'stairs'
+  | 'ladder'
   | 'gen'
   | 'flood'
   | 'alarm'
@@ -160,6 +164,8 @@ export interface PlayerSnap extends MoveBody {
   job?: string;
   /** 交易の所持金 */
   coin?: number;
+  /** 1 = 地下（下水道・地下鉄）にいる */
+  layer?: number;
   /** 感染（0〜100）と、抗生物質で進まない残り秒 */
   inf?: number;
   abxT?: number;
@@ -230,6 +236,8 @@ export interface ZombieSnap {
 
 export interface BulletSnap {
   id: number;
+  /** 地下の弾 */
+  l?: number;
   owner: number;
   x: number;
   y: number;

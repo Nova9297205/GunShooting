@@ -30,6 +30,7 @@ export interface RunStats {
   solo: boolean;
   winterSurvived: boolean;
   cured?: boolean;
+  underground?: boolean;
 }
 
 export function emptyRun(): RunStats {

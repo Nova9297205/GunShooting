@@ -60,6 +60,7 @@ import {
   START_MINUTE,
   T_FENCE,
   T_SHALLOW,
+  T_FLOOR,
   T_WALL,
   T_WATER,
   T_WINDOW,
@@ -105,6 +106,7 @@ import { cleanMods, MODS, type ModId, modMult } from './mods';
 import { TUT_ALL, TUT_BUILD, TUT_CRAFT, TUT_DANGER, TUT_DRIVE, TUT_EVERY, TUT_HORDE, TUT_JOB, TUT_PART, TUT_REWARD, TUT_SEARCH, TUT_SLEEP, TUT_STEPS, TUT_UPGRADE, TUT2_ALL, TUT2_REWARD, TUT2_STEPS } from './tutorial';
 import { ACHVS, emptyRun, type RunStats } from './achievements';
 import { ASK_ITEMS, makePerson, moraleMorning, moraleMul, type Person, TRAIT_NAME } from './people';
+import { buildUnderground, isUnderId, type UnderLink } from './underground';
 import { clampRep, type Rep, raidChance, START_REP, tribute } from './factions';
 import { buyLot, buyPrice, sellPrice, TRADE_ID, traderDay, traderStock } from './trade';
 import { BUILD_ID_START, type DistrictKind, districtAt, directionName, EDGE_BAND, edgeDistance, generateWorld, type Location, locationAt, objIsSolid, tierAtDistance, TileWorld, type WZone, zoneAt } from './world';
@@ -200,6 +202,7 @@ interface SimBullet {
   ap: boolean;
   /** 当たったゾンビ（同じ敵に2回当たらないように） */
   hit: number[];
+  layer?: number;
   dead: boolean;
 }
 
@@ -361,7 +364,7 @@ export interface SaveData {
     tool: number;
     kills: number;
     xp: number[];
-    body?: { fatigue: number; cold: number; bleed: boolean; frac: number; fracT: number; pack?: ItemId; mel?: Slot; home?: { x: number; y: number }; tut?: number; job?: string; coin?: number; inf?: number };
+    body?: { fatigue: number; cold: number; bleed: boolean; frac: number; fracT: number; pack?: ItemId; mel?: Slot; home?: { x: number; y: number }; tut?: number; job?: string; coin?: number; inf?: number; layer?: number };
   }[];
   extra?: Record<string, unknown>;
 }
@@ -504,6 +507,14 @@ export class HostSimulation {
     const gen = generateWorld(seed);
     this.world = new TileWorld<SimObj>(gen.terrain);
     for (const o of gen.objs) this.world.setObj({ ...o, regrowT: 0 });
+    // 地下：シードから同じ形（ゲストも作る）。地上にマンホール・駅の階段を置く
+    {
+      const ug = buildUnderground(seed, this.world as unknown as TileWorld);
+      this.under = ug.world as unknown as TileWorld<SimObj>;
+      for (const o of this.under.objects.values()) o.regrowT = 0;
+      for (const t of ug.tops) this.world.setObj({ ...t, regrowT: 0 });
+      this.ulinks = ug.links;
+    }
     this.world.locations = gen.locations;
     this.world.buildings = gen.buildings;
     this.world.landmarks = gen.landmarks;
@@ -693,7 +704,7 @@ export class HostSimulation {
     const removed = new Set([...this.everRemoved, ...this.removed]);
     const objs: ObjSnap[] = [];
     for (const id of new Set([...this.everChanged, ...this.changed])) {
-      const o = this.world.objects.get(id);
+      const o = this.objGet(id);
       if (o && !removed.has(id)) objs.push(toObjSnap(o));
     }
     return { objs, removed: [...removed] };
@@ -704,7 +715,7 @@ export class HostSimulation {
     const removedNow = new Set([...this.everRemoved, ...this.removed]);
     const objs: SimObj[] = [];
     for (const id of new Set([...this.everChanged, ...this.changed])) {
-      const o = this.world.objects.get(id);
+      const o = this.objGet(id);
       if (o && !removedNow.has(id)) objs.push({ ...o });
     }
     return {
@@ -738,7 +749,7 @@ export class HostSimulation {
         tool: p.tool,
         kills: p.kills,
         xp: p.xp,
-        body: { fatigue: p.fatigue ?? 0, cold: p.cold ?? 0, bleed: !!p.bleed, frac: p.frac ?? 0, fracT: p.fracT ?? 0, pack: p.pack, mel: p.mel, home: p.home, tut: p.tut ?? 0, job: p.job, coin: p.coin ?? 0, inf: p.inf ?? 0 },
+        body: { fatigue: p.fatigue ?? 0, cold: p.cold ?? 0, bleed: !!p.bleed, frac: p.frac ?? 0, fracT: p.fracT ?? 0, pack: p.pack, mel: p.mel, home: p.home, tut: p.tut ?? 0, job: p.job, coin: p.coin ?? 0, inf: p.inf ?? 0, layer: p.layer ?? 0 },
       })),
       extra: this.saveExtra(),
     };
@@ -806,7 +817,8 @@ export class HostSimulation {
       sim.everRemoved.add(id);
     }
     for (const o of data.objs) {
-      sim.world.setObj({ ...o });
+      if (isUnderId(o.id) && sim.under.objects.has(o.id)) sim.under.setObj({ ...o });
+      else sim.world.setObj({ ...o });
       sim.everChanged.add(o.id);
     }
     sim.contents = new Map(data.contents);
@@ -972,7 +984,7 @@ export class HostSimulation {
   initialObjs(): ObjSnap[] {
     const changed: ObjSnap[] = [];
     for (const id of this.changed) {
-      const o = this.world.objects.get(id);
+      const o = this.objGet(id);
       if (o) changed.push(toObjSnap(o));
     }
     return changed;
@@ -986,7 +998,7 @@ export class HostSimulation {
       this.everChanged.delete(id);
     }
     for (const id of this.changed) {
-      const o = this.world.objects.get(id);
+      const o = this.objGet(id);
       if (o) objs.push(toObjSnap(o));
     }
     const removed = this.removed;
@@ -1060,6 +1072,7 @@ export class HostSimulation {
         kills: p.kills,
         ...(p.coin ? { coin: p.coin } : {}),
         ...(p.inf ? { inf: Math.round(p.inf) } : {}),
+        ...(p.layer ? { layer: 1 } : {}),
         searchId: p.search ? p.search.cid : 0,
         searchP: p.search ? r2(p.search.t / p.search.dur) : 0,
         viewing: p.viewing,
@@ -1099,7 +1112,7 @@ export class HostSimulation {
         ...(z.tele ? { tele: z.tele } : {}),
         ...(z.trait ? { trait: z.trait } : {}),
       })),
-      bullets: this.bullets.map((b) => ({ id: b.id, owner: b.owner, x: r1(b.x), y: r1(b.y), vx: Math.round(b.vx), vy: Math.round(b.vy) })),
+      bullets: this.bullets.map((b) => ({ id: b.id, owner: b.owner, x: r1(b.x), y: r1(b.y), vx: Math.round(b.vx), vy: Math.round(b.vy), ...(b.layer ? { l: 1 } : {}) })),
     };
   }
 
@@ -1155,7 +1168,11 @@ export class HostSimulation {
         if (this.hordeWaves < 2) this.events.push({ k: 'feed', cat: 'danger', t: '次の群れが来る！', c: '#e0583e', snd: 'alarm' });
       }
     }
-    for (const p of this.players) this.updatePlayer(p, dt);
+    for (const p of this.players) {
+      this.quiet = !!p.layer;
+      this.updatePlayer(p, dt);
+    }
+    this.quiet = false;
     this.updateRevive(dt);
     this.flowTimer -= dt;
     if (this.flowTimer <= 0) {
@@ -1290,6 +1307,7 @@ export class HostSimulation {
         // 最後に眠った寝床があればそこ、なければ拠点の焚き火のそば
         p.x = p.home ? p.home.x : cx - 50;
         p.y = p.home ? p.home.y : cy - 30;
+        delete p.layer;
         this.giveStarterKit(p);
         this.events.push({ k: 'revive', id: p.id, x: p.x, y: p.y });
       }
@@ -1361,7 +1379,7 @@ export class HostSimulation {
       const veh = p.veh ? this.vehicles.find((v) => v.id === p.veh) : undefined;
       if (veh) {
         if (p.seat === 0) veh.inp = { mx: f.mx, my: f.my };
-      } else stepMovement(p, f, f.dt, p.status, this.world);
+      } else stepMovement(p, f, f.dt, p.status, this.worldOf(p));
       if (!dashing && p.dashTime > 0) this.gainXp(p, 1, 1.5);
       if (p.status === 'alive' && p.dashTime > 0) p.stepNoiseT += f.dt * 3;
       else if (Math.hypot(p.x - px, p.y - py) > 0.5) p.stepNoiseT += f.dt;
@@ -1450,7 +1468,7 @@ export class HostSimulation {
     // 探索の進行（動いたり攻撃を受けたら中断）
     if (p.search) {
       const s = p.search;
-      const o = this.world.objects.get(s.cid);
+      const o = this.objGet(s.cid);
       if (!o || Math.hypot(p.x - s.x, p.y - s.y) > 26) {
         p.search = null;
       } else {
@@ -1488,7 +1506,7 @@ export class HostSimulation {
       const v = this.vehicles.find((q) => trunkId(q) === p.viewing);
       if (!v || Math.hypot(v.x - p.x, v.y - p.y) > 110 || Math.abs(v.spd) > 40) p.viewing = 0;
     } else if (p.viewing) {
-      const o = this.world.objects.get(p.viewing);
+      const o = this.objGet(p.viewing);
       if (!o || Math.hypot((o.tx + 0.5) * TILE - p.x, (o.ty + 0.5) * TILE - p.y) > 100) p.viewing = 0;
     }
     if (p.storage && !this.nearKind(p, STORAGE_KINDS, 110)) p.storage = 0;
@@ -1547,7 +1565,9 @@ export class HostSimulation {
     const loc = locationAt(this.world.locations, tx, ty);
     const deep = tierAtDistance(Math.hypot(tx - BASE_TX, ty - BASE_TY)) >= 4 ? 0.5 : 0;
     // 外縁に近づくほど急激に上がる（地図の端の手前で自然に引き返すことになる）
-    const rate = band * band * 34 + band * 4 + deep + (loc?.hot ? 2.2 : 0);
+    // 地下：下水のガスで汚染が上がる（水路の上ほど強い。地下鉄の線路はましだが、抜けはしない）
+    const gas = p.layer ? (this.under.terrainAt(tx, ty) === T_SHALLOW ? 1.2 : this.under.terrainAt(tx, ty) === T_FLOOR ? 0.1 : 0.4) : 0;
+    const rate = p.layer ? gas : band * band * 34 + band * 4 + deep + (loc?.hot ? 2.2 : 0);
     if (rate > 0.05) p.tox = Math.min(100, p.tox + rate * dt);
     else p.tox = Math.max(0, p.tox - (inBase(p.x, p.y) ? 14 : 3) * dt);
     // 段階ごとの警告
@@ -1633,6 +1653,7 @@ export class HostSimulation {
           ap: w.armorPierce,
           hit: [],
           dead: false,
+          ...(p.layer ? { layer: 1 } : {}),
         });
       }
       // 反動：連射するほどばらつきが増える（グリップ・スキルで軽減）
@@ -2753,6 +2774,43 @@ export class HostSimulation {
     for (const p of this.players) if (p.viewing === TRADE_ID) p.viewing = 0;
     this.events.push({ k: 'feed', cat: 'info', t: `商人の一団は去った（次は ${this.rep.m >= 70 ? 2 : 3} 日後）`, c: '#aab4c8' });
   }
+  /** 地下（下水道・地下鉄）の地図と出入口 */
+  under!: TileWorld<SimObj>;
+  ulinks: UnderLink[] = [];
+  /** 地下で出した音は地上に届かない（そのプレイヤーの処理中だけ立てる） */
+  private quiet = false;
+  worldOf(p: { layer?: number }): TileWorld<SimObj> {
+    return p.layer ? this.under : this.world;
+  }
+  /** 地上・地下どちらのオブジェクトでも ID で引く */
+  objGet(id: number): SimObj | undefined {
+    return this.world.objects.get(id) ?? (isUnderId(id) ? this.under.objects.get(id) : undefined);
+  }
+  /** マンホール・駅の階段・はしご：地上と地下を行き来する */
+  private useHatch(p: SimPlayer): boolean {
+    if (p.veh) return false;
+    const W = this.worldOf(p);
+    const tx = Math.floor(p.x / TILE);
+    const ty = Math.floor(p.y / TILE);
+    for (let y = ty - 1; y <= ty + 1; y++)
+      for (let x = tx - 1; x <= tx + 1; x++) {
+        const o = W.objAt(x, y);
+        if (!o || (o.kind !== 'manhole' && o.kind !== 'stairs' && o.kind !== 'ladder')) continue;
+        if (Math.hypot((x + 0.5) * TILE - p.x, (y + 0.5) * TILE - p.y) > 56) continue;
+        const down = !p.layer;
+        p.layer = down ? 1 : 0;
+        if (!p.layer) delete p.layer;
+        p.x = (x + 0.5) * TILE;
+        p.y = (y + 0.5) * TILE;
+        p.viewing = 0;
+        p.storage = 0;
+        p.search = null;
+        this.pop(p, down ? (o.kind === 'stairs' ? '地下鉄の駅へ降りた — 暗い。線路は遠くまで続いている' : '下水道へ降りた — 暗く、下水のガスで汚染が上がる') : '地上へ出た', down ? '#9fb0c8' : '#e0cfa8', 'door' as SoundKey);
+        if (down) this.run.underground = true;
+        return true;
+      }
+    return false;
+  }
   /** 感染と治療薬：lab＝研究施設を知らせた・made＝治療薬を送信した */
   cure = { lab: false, made: false };
   private cureT = 0;
@@ -2956,7 +3014,7 @@ export class HostSimulation {
       const cx = (q.x + 0.5) * TILE;
       const cy = (q.y + 0.5) * TILE;
       for (const p of this.players) {
-        if (p.status !== 'alive' || p.veh !== undefined || Math.hypot(p.x - cx, p.y - cy) > R) continue;
+        if (p.status !== 'alive' || p.veh !== undefined || p.layer || Math.hypot(p.x - cx, p.y - cy) > R) continue;
         this.damagePlayer(p, 5);
         this.pop(p, '火事！ 熱い — 離れろ', '#e0803a');
       }
@@ -3758,7 +3816,8 @@ export class HostSimulation {
     this.events.push({ k: 'ping', id: p.id, x, y, t });
   }
 
-  private nearKind(p: { x: number; y: number }, kinds: ReadonlySet<ObjKind>, range: number): SimObj | null {
+  private nearKind(p: { x: number; y: number; layer?: number }, kinds: ReadonlySet<ObjKind>, range: number): SimObj | null {
+    if (p.layer) return null;
     const ptx = Math.floor(p.x / TILE);
     const pty = Math.floor(p.y / TILE);
     const r = Math.ceil(range / TILE) + 1;
@@ -3793,7 +3852,17 @@ export class HostSimulation {
 
   /** F キー：いちばん近いドア／入れ物／倉庫を操作。何もなければ回復/食事 */
   private interact(p: SimPlayer): void {
-    if (this.talkNpc(p)) return;
+    if (!p.viewing && !p.storage && !p.search && this.useHatch(p)) return;
+    if (p.layer) {
+      if (p.viewing) {
+        p.viewing = 0;
+        return;
+      }
+      if (p.search) {
+        p.search = null;
+        return;
+      }
+    } else if (this.talkNpc(p)) return;
     // 窓の正面なら、窓を越える（仲間がいれば肩車）
     if (!p.veh && this.tryWindow(p)) return;
     if (p.viewing || p.storage) {
@@ -3801,7 +3870,7 @@ export class HostSimulation {
       p.storage = 0;
       return;
     }
-    if (!p.veh && this.trader && Math.hypot(this.trader.x - p.x, this.trader.y - p.y) < 70) {
+    if (!p.veh && !p.layer && this.trader && Math.hypot(this.trader.x - p.x, this.trader.y - p.y) < 70) {
       p.viewing = TRADE_ID;
       return;
     }
@@ -3809,7 +3878,7 @@ export class HostSimulation {
       this.exitVehicle(p);
       return;
     }
-    const nv = this.nearVehicle(p);
+    const nv = p.layer ? null : this.nearVehicle(p);
     if (nv) {
       this.useVehicle(p, nv);
       return;
@@ -3824,7 +3893,7 @@ export class HostSimulation {
     const pty = Math.floor(p.y / TILE);
     for (let ty = pty - 2; ty <= pty + 2; ty++)
       for (let tx = ptx - 2; tx <= ptx + 2; tx++) {
-        const o = this.world.objAt(tx, ty);
+        const o = this.worldOf(p).objAt(tx, ty);
         if (!o) continue;
         const usable =
           o.kind === 'door' ||
@@ -3905,6 +3974,14 @@ export class HostSimulation {
     }
     if (!this.contents.has(o.id)) {
       const c = this.rollLoot(o);
+      // 地下の箱：誰にも漁られていないので良い物が出やすい
+      if (isUnderId(o.id)) {
+        this.rareDrop(c, 4, 3);
+        if (Math.random() < 0.5) {
+          const id = (['ammo762ap', 'ammo9ap', 'upkit', 'tools', 'abx', 'valuables'] as ItemId[])[Math.floor(Math.random() * 6)];
+          addItem(c, id, id.startsWith('ammo') ? 15 : 1);
+        }
+      }
       // 目利き：もう一度レアの抽選
       if (hasPerk(p.xp, 'eye') && o.kind !== 'box' && o.kind !== 'bag') this.rareDrop(c, this.tierAt(o.tx, o.ty), 2);
       this.contents.set(o.id, c);
@@ -4071,6 +4148,7 @@ export class HostSimulation {
     this.makeNoise(p.x, p.y, ms.noise, false);
     let hits = 0;
     for (const z of this.zombies) {
+      if (p.layer) break;
       if (z.dead || hits >= ms.hits) continue;
       const r = ZOMBIE[z.type].radius;
       const dx = z.x - p.x;
@@ -4131,7 +4209,7 @@ export class HostSimulation {
   }
 
   private damagePlayer(p: SimPlayer, dmg: number): void {
-    if (p.status !== 'alive' || p.away) return;
+    if (p.status !== 'alive' || (p.away || p.layer)) return;
     if (p.sleeping) this.wake(p, '襲われて飛び起きた！');
     if (p.veh) dmg *= 0.5; // 車の中は守られている
     p.hp -= dmg;
@@ -4182,6 +4260,7 @@ export class HostSimulation {
 
   /** 音を立てる：範囲内のゾンビが音のした場所を調べに来る（近い銃声は即追跡） */
   private makeNoise(x: number, y: number, radius: number, gunshot: boolean): void {
+    if (this.quiet) return;
     radius *= this.weatherMul('noise');
     // 夜の静けさ：屋外の物音は遠くまで響き、感染体も鋭くなる
     if (this.phase === 'night' && !INDOOR_FLOORS.has(this.world.terrainAt(Math.floor(x / TILE), Math.floor(y / TILE)))) radius *= 1.25;
@@ -4249,7 +4328,7 @@ export class HostSimulation {
     dist.fill(Infinity);
     const heap = new MinHeap();
     for (const p of this.players) {
-      if (p.status !== 'alive' || p.away || this.safeIn(p.x, p.y)) continue;
+      if (p.status !== 'alive' || (p.away || p.layer) || this.safeIn(p.x, p.y)) continue;
       const i = Math.floor(p.y / TILE) * MAP_W + Math.floor(p.x / TILE);
       dist[i] = 0;
       heap.push(0, i);
@@ -4436,7 +4515,7 @@ export class HostSimulation {
       return;
     }
     for (const p of this.players) {
-      if (p.status !== 'alive' || p.veh || p.away) continue;
+      if (p.status !== 'alive' || p.veh || (p.away || p.layer)) continue;
       if (INDOOR_FLOORS.has(this.world.terrainAt(Math.floor(p.x / TILE), Math.floor(p.y / TILE)))) continue;
       const last = this.lastTrack.get(p.id);
       if (last && Math.hypot(last.x - p.x, last.y - p.y) < 60) continue;
@@ -4850,7 +4929,7 @@ export class HostSimulation {
     this.acid = this.acid.filter((a) => a.t > 0);
     if (!this.acid.length) return;
     for (const p of this.players) {
-      if (p.status !== 'alive' || p.away || p.veh) continue;
+      if (p.status !== 'alive' || (p.away || p.layer) || p.veh) continue;
       const inAcid = this.acid.some((a) => Math.hypot(p.x - a.x, p.y - a.y) < a.r + PLAYER.radius * 0.5);
       if (!inAcid) continue;
       p.tox = Math.min(100, (p.tox ?? 0) + 4 * dt);
@@ -4952,7 +5031,7 @@ export class HostSimulation {
         }
       }
       for (const q of this.players) {
-        if (q.status !== 'alive' || q.away || z.hitIds!.includes(q.id)) continue;
+        if (q.status !== 'alive' || (q.away || q.layer) || z.hitIds!.includes(q.id)) continue;
         if (Math.hypot(q.x - z.x, q.y - z.y) < ZOMBIE.titan.radius + PLAYER.radius + 4) {
           z.hitIds!.push(q.id);
           this.damagePlayer(q, 38);
@@ -4991,7 +5070,7 @@ export class HostSimulation {
   private titanSlam(z: SimZombie): void {
     this.events.push({ k: 'crash', x: z.x, y: z.y, hard: 1 });
     for (const q of this.players) {
-      if (q.status !== 'alive' || q.away) continue;
+      if (q.status !== 'alive' || (q.away || q.layer)) continue;
       const d = Math.hypot(q.x - z.x, q.y - z.y);
       if (d > 160) continue;
       this.damagePlayer(q, 34 * (1 - d / 240));
@@ -5376,7 +5455,7 @@ export class HostSimulation {
 
   /** 大群：各プレイヤーの周り（画面の外）から一斉に押し寄せる */
   private spawnHordeWave(): void {
-    const alive = this.players.filter((p) => p.status === 'alive' && !p.away);
+    const alive = this.players.filter((p) => p.status === 'alive' && !(p.away || p.layer));
     if (!alive.length) return;
     if (this.bossPending) {
       this.bossPending = false;
@@ -5412,7 +5491,7 @@ export class HostSimulation {
     let best: SimPlayer | null = null;
     let bd = Infinity;
     for (const p of this.players) {
-      if (p.status !== 'alive' || p.away) continue;
+      if (p.status !== 'alive' || (p.away || p.layer)) continue;
       const d = Math.hypot(p.x - x, p.y - y);
       if (d < bd) {
         bd = d;
@@ -5435,7 +5514,7 @@ export class HostSimulation {
       z.senseT = 0.2;
       if (this.tracks.length && Math.random() < 0.25) this.followTracks(z);
       for (const p of this.players) {
-        if (p.status !== 'alive' || p.away || this.safeIn(p.x, p.y)) continue;
+        if (p.status !== 'alive' || (p.away || p.layer) || this.safeIn(p.x, p.y)) continue;
         if (this.canSee(z, p)) {
           this.startChase(z);
           z.targetX = p.x;
@@ -5818,10 +5897,11 @@ export class HostSimulation {
           b.dead = true;
           break;
         }
-        if (this.world.blocksBullet(Math.floor(b.x / TILE), Math.floor(b.y / TILE))) {
+        const BW = b.layer ? this.under : this.world;
+        if (BW.blocksBullet(Math.floor(b.x / TILE), Math.floor(b.y / TILE))) {
           b.dead = true;
           // ドラム缶は撃つと爆発する
-          const ob = this.world.objAt(Math.floor(b.x / TILE), Math.floor(b.y / TILE));
+          const ob = b.layer ? undefined : this.world.objAt(Math.floor(b.x / TILE), Math.floor(b.y / TILE));
           if (ob && ob.kind === 'barrel') {
             this.destroyObj(ob);
             break;
@@ -5829,6 +5909,7 @@ export class HostSimulation {
           this.events.push({ k: 'wall', x: b.x - b.vx * 0.005, y: b.y - b.vy * 0.005, o: b.owner });
           break;
         }
+        if (b.layer) continue;
         for (const z of this.zombies) {
           if (z.dead || b.hit.includes(z.id)) continue;
           const r = ZOMBIE[z.type].radius + 3;
