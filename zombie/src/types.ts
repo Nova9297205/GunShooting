@@ -394,7 +394,7 @@ export interface SiteSnap {
 /** 車両 */
 export interface VehicleSnap {
   id: number;
-  kind: 'sedan' | 'pickup';
+  kind: 'sedan' | 'pickup' | 'bike' | 'boat';
   x: number;
   y: number;
   /** 向き（rad） */

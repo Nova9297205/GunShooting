@@ -6,7 +6,7 @@
 // ============================================================
 
 import type { VehicleSnap } from '../types';
-import { TILE, T_SHALLOW, T_WATER } from './constants';
+import { TILE, T_BRIDGE, T_SHALLOW, T_WATER } from './constants';
 import { moveCircle } from './physics';
 import type { TileWorld } from './world';
 
@@ -34,6 +34,20 @@ export const VEHICLE = {
   repairCost: { scrap: 6, parts: 2 } as Record<string, number>,
 };
 
+/** 乗り物の種類ごとの性能：バイクは速く小回りが利くが 1 人乗りでうるさい。ボートは川だけを進む */
+export const VKIND: Record<VehicleSnap['kind'], { name: string; maxSpeed: number; accel: number; turn: number; seats: number; fuelPerSec: number; noise: number; trunk: number; hp: number }> = {
+  sedan: { name: 'セダン', maxSpeed: 650, accel: 440, turn: 2.4, seats: 3, fuelPerSec: 0.22, noise: 1, trunk: 10, hp: 280 },
+  pickup: { name: 'ピックアップトラック', maxSpeed: 650, accel: 440, turn: 2.4, seats: 3, fuelPerSec: 0.22, noise: 1, trunk: 10, hp: 360 },
+  bike: { name: 'バイク', maxSpeed: 820, accel: 640, turn: 3.3, seats: 1, fuelPerSec: 0.12, noise: 1.7, trunk: 3, hp: 160 },
+  boat: { name: 'ボート', maxSpeed: 520, accel: 300, turn: 1.8, seats: 3, fuelPerSec: 0.16, noise: 0.8, trunk: 8, hp: 300 },
+};
+const WATERY = (t: number) => t === T_WATER || t === T_SHALLOW || t === T_BRIDGE;
+/** ボートが浮かべる所か（体のまわりがすべて水・浅瀬・橋の下） */
+export function boatFits(world: TileWorld, x: number, y: number): boolean {
+  for (const [dx, dy] of [[0, 0], [16, 0], [-16, 0], [0, 16], [0, -16]]) if (!WATERY(world.terrainAt(Math.floor((x + dx) / TILE), Math.floor((y + dy) / TILE)))) return false;
+  return true;
+}
+
 /** 座席の位置（車の中心からの前後・左右のずれ） */
 export const SEATS: [number, number][] = [
   [4, -8], // 運転席
@@ -57,6 +71,7 @@ function angleDiff(a: number, b: number): number {
  * 車を1ステップ動かす。ぶつかったら速さ（ぶつかる直前の）を返す（0 なら衝突なし）
  */
 export function stepVehicle(v: VehicleSnap, inp: VehicleInput | null, dt: number, world: TileWorld): number {
+  const K = VKIND[v.kind] ?? VKIND.sedan;
   const mag = inp ? Math.min(1, Math.hypot(inp.mx, inp.my)) : 0;
   const canDrive = !v.broken && v.fuel > 0 && inp !== null;
   if (canDrive && mag > 0.15) {
@@ -72,16 +87,16 @@ export function stepVehicle(v: VehicleSnap, inp: VehicleInput | null, dt: number
       throttle = mag * Math.max(0.3, Math.cos(d));
     }
     // 低速でも小回りが利く（狭い路地・切り返し）
-    const turnRate = Math.abs(v.spd) > 30 ? VEHICLE.turn * Math.min(1, Math.max(0.55, Math.abs(v.spd) / 160)) : VEHICLE.pivot;
+    const turnRate = Math.abs(v.spd) > 30 ? K.turn * Math.min(1, Math.max(0.55, Math.abs(v.spd) / 160)) : VEHICLE.pivot;
     v.a += Math.max(-turnRate * dt, Math.min(turnRate * dt, d));
     if (throttle > 0) {
       if (v.spd < 0) v.spd = Math.min(0, v.spd + VEHICLE.brake * dt);
-      else v.spd = Math.min(VEHICLE.maxSpeed * throttle, v.spd + VEHICLE.accel * dt);
+      else v.spd = Math.min(K.maxSpeed * throttle, v.spd + K.accel * dt);
     } else {
       if (v.spd > 0) v.spd = Math.max(0, v.spd - VEHICLE.brake * dt);
       else v.spd = Math.max(-VEHICLE.reverseSpeed * -throttle, v.spd - VEHICLE.accel * 0.6 * dt);
     }
-    v.fuel = Math.max(0, v.fuel - VEHICLE.fuelPerSec * Math.abs(throttle) * dt);
+    v.fuel = Math.max(0, v.fuel - K.fuelPerSec * Math.abs(throttle) * dt);
   } else {
     // 手を離すと自然に止まる
     const f = Math.exp(-2.2 * dt);
@@ -105,11 +120,20 @@ export function stepVehicle(v: VehicleSnap, inp: VehicleInput | null, dt: number
   const want = v.spd * dt;
   const body = { x: v.x, y: v.y };
   lastCollided.length = 0;
-  moveCircle(body, Math.cos(v.a) * want, Math.sin(v.a) * want, VEHICLE.radius, world, lastCollided);
-  // 川（深い所・浅瀬）には入れない：前の位置に戻す
+  if (v.kind === 'boat') {
+    // ボート：水の上だけ。岸に当たったら、沿って滑る
+    const nx = v.x + Math.cos(v.a) * want;
+    const ny = v.y + Math.sin(v.a) * want;
+    if (boatFits(world, nx, ny)) {
+      body.x = nx;
+      body.y = ny;
+    } else if (boatFits(world, nx, v.y)) body.x = nx;
+    else if (boatFits(world, v.x, ny)) body.y = ny;
+  } else moveCircle(body, Math.cos(v.a) * want, Math.sin(v.a) * want, VEHICLE.radius, world, lastCollided);
+  // 川（深い所・浅瀬）には入れない：前の位置に戻す（ボートは逆）
   const tt = world.terrainAt(Math.floor(body.x / TILE), Math.floor(body.y / TILE));
   const fx = world.terrainAt(Math.floor((body.x + Math.cos(v.a) * 18 * Math.sign(v.spd)) / TILE), Math.floor((body.y + Math.sin(v.a) * 18 * Math.sign(v.spd)) / TILE));
-  if (tt === T_WATER || tt === T_SHALLOW || fx === T_WATER || fx === T_SHALLOW) {
+  if (v.kind !== 'boat' && (tt === T_WATER || tt === T_SHALLOW || fx === T_WATER || fx === T_SHALLOW)) {
     body.x = px;
     body.y = py;
   }

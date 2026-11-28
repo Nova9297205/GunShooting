@@ -1367,7 +1367,7 @@ export class GameSession {
     }
     if (nv) {
       const tp = trunkPos(nv);
-      const name = nv.kind === 'pickup' ? 'ピックアップ' : 'セダン';
+      const name = nv.kind === 'pickup' ? 'ピックアップ' : nv.kind === 'bike' ? 'バイク（1 人乗り・速いが音が大きい）' : nv.kind === 'boat' ? 'ボート（川を進む）' : 'セダン';
       if (Math.hypot(tp.x - me.x, tp.y - me.y) < 30 && Math.abs(nv.spd) < 20) return `[F] ${name}のトランクを開ける`;
       if (nv.broken) return `[F] ${name}を修理（鉄くず${VEHICLE.repairCost.scrap}・武器パーツ${VEHICLE.repairCost.parts}）`;
       if (nv.fuel < 65 && countItem(me.bag, 'fuel') > 0 && !nv.seats.some((s) => s >= 0)) return `[F] 給油（ガソリン缶 → 燃料 ${Math.round(nv.fuel)}% +${VEHICLE.fuelPerCan}）`;

@@ -306,6 +306,7 @@ export class Renderer {
   /** 車：車体・窓・タイヤ・乗っている人の頭・壊れているときの煙 */
   private drawVehicle(v: VehicleSnap, view: ViewState): void {
     const { ctx } = this;
+    if (v.kind === 'bike' || v.kind === 'boat') return this.drawSmallCraft(v);
     const pickup = v.kind === 'pickup';
     const L = pickup ? 64 : 58;
     const W = pickup ? 32 : 30;
@@ -397,6 +398,75 @@ export class Renderer {
   }
 
   /** 運転中のメーター（速さ・燃料・車体） */
+  /** バイク・ボート */
+  private drawSmallCraft(v: VehicleSnap): void {
+    const { ctx } = this;
+    ctx.save();
+    ctx.translate(v.x, v.y);
+    ctx.rotate(v.a);
+    if (v.kind === 'bike') {
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      ctx.fillRect(-20, -4, 44, 12);
+      ctx.fillStyle = '#151513';
+      ctx.fillRect(12, -4, 12, 8);
+      ctx.fillRect(-22, -4, 12, 8);
+      ctx.fillStyle = v.broken ? '#4a4840' : '#8a2a22';
+      ctx.beginPath();
+      ctx.roundRect(-12, -5, 26, 10, 4);
+      ctx.fill();
+      ctx.fillStyle = '#2a2a28';
+      ctx.fillRect(-10, -3, 10, 6);
+      ctx.strokeStyle = '#b0b0a8';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(14, -9);
+      ctx.lineTo(14, 9);
+      ctx.stroke();
+    } else {
+      // 水面の航跡
+      if (Math.abs(v.spd) > 30) {
+        ctx.strokeStyle = 'rgba(220,235,245,0.35)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(-30, -10);
+        ctx.lineTo(-60, -22);
+        ctx.moveTo(-30, 10);
+        ctx.lineTo(-60, 22);
+        ctx.stroke();
+      }
+      ctx.fillStyle = v.broken ? '#5a5248' : '#c8c0a8';
+      ctx.beginPath();
+      ctx.moveTo(34, 0);
+      ctx.quadraticCurveTo(22, -16, -28, -15);
+      ctx.lineTo(-30, 15);
+      ctx.quadraticCurveTo(22, 16, 34, 0);
+      ctx.fill();
+      ctx.fillStyle = '#6a5a44';
+      ctx.beginPath();
+      ctx.moveTo(28, 0);
+      ctx.quadraticCurveTo(18, -11, -24, -11);
+      ctx.lineTo(-25, 11);
+      ctx.quadraticCurveTo(18, 11, 28, 0);
+      ctx.fill();
+      ctx.fillStyle = '#2a2a2a';
+      ctx.fillRect(-34, -5, 8, 10);
+    }
+    // 乗っている人の頭
+    const spots: [number, number][] = v.kind === 'bike' ? [[-4, 0]] : [[-16, 0], [4, -6], [4, 6]];
+    v.seats.forEach((id, i) => {
+      if (id < 0 || !spots[i]) return;
+      ctx.fillStyle = PLAYER_COLORS[id] ?? '#ddd';
+      ctx.beginPath();
+      ctx.arc(spots[i][0], spots[i][1], 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#2a2420';
+      ctx.beginPath();
+      ctx.arc(spots[i][0] - 1, spots[i][1], 4, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.restore();
+  }
+
   private drawVehiclePanel(v: VehicleSnap, driver: boolean): void {
     const { ctx } = this;
     const pw = 300;
@@ -408,7 +478,7 @@ export class Renderer {
     ctx.textAlign = 'left';
     ctx.font = `10px ${MONO}`;
     ctx.fillStyle = '#8ac0e0';
-    ctx.fillText(`// ${v.kind === 'pickup' ? 'PICKUP' : 'SEDAN'} ${driver ? 'DRIVER' : 'PASSENGER'}`, x + 10, y + 11);
+    ctx.fillText(`// ${v.kind.toUpperCase()} ${driver ? 'DRIVER' : 'PASSENGER'}`, x + 10, y + 11);
     ctx.textAlign = 'right';
     ctx.font = `bold 16px ${MONO}`;
     ctx.fillStyle = '#e6e1cc';

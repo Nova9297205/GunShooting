@@ -61,6 +61,7 @@ import {
   T_FENCE,
   T_SHALLOW,
   T_FLOOR,
+  T_BRIDGE,
   T_WALL,
   T_WATER,
   T_WINDOW,
@@ -70,7 +71,7 @@ import {
   WORLD_W,
   ZOMBIE,
 } from './constants';
-import { lastCollided, seatPos, stepVehicle, trunkPos, VEHICLE } from './vehicles';
+import { boatFits, lastCollided, seatPos, stepVehicle, trunkPos, VEHICLE, VKIND } from './vehicles';
 import { jobReward, makeJobs, radioLevel, rewardMul } from './jobs';
 import { buildDef, buildSpotError, canAfford } from './build';
 import {
@@ -762,7 +763,7 @@ export class HostSimulation {
 
   /** 追加の保存項目（拡張用） */
   protected saveExtra(): Record<string, unknown> {
-    return { cure: this.cure, zones: this.world.zones, zoneSeq: this.zoneSeq, people: this.people, morale: this.morale, rep: this.rep, raid: this.raid, trader: this.trader, tstock: this.trader ? this.contents.get(TRADE_ID) : undefined, ach: { run: this.run, got: [...this.achGot], codex: [...this.codexGot] }, titansKilled: this.titansKilled, weekly: this.weekly, mods: [...this.mods], locks: [...this.locks.entries()].map(([k, v]) => [k, v.levers]), survivors: this.survivors, notesRead: this.notesRead, runMode: this.runMode, rescue: this.rescue, rsites: this.rsites, sites: this.sites, siteSeq: this.siteSeq, jobs: this.jobs, jobSeq: this.jobSeq, radioDone: this.radioDone, vehicles: this.vehicles.map((v) => ({ ...v, seats: [-1, -1, -1], inp: null, spd: 0 })), vehSeq: this.vehSeq };
+    return { cure: this.cure, zones: this.world.zones, zoneSeq: this.zoneSeq, people: this.people, morale: this.morale, rep: this.rep, raid: this.raid, trader: this.trader, tstock: this.trader ? this.contents.get(TRADE_ID) : undefined, ach: { run: this.run, got: [...this.achGot], codex: [...this.codexGot] }, titansKilled: this.titansKilled, weekly: this.weekly, mods: [...this.mods], locks: [...this.locks.entries()].map(([k, v]) => [k, v.levers]), survivors: this.survivors, notesRead: this.notesRead, runMode: this.runMode, rescue: this.rescue, rsites: this.rsites, sites: this.sites, siteSeq: this.siteSeq, jobs: this.jobs, jobSeq: this.jobSeq, radioDone: this.radioDone, vehicles: this.vehicles.map((v) => ({ ...v, seats: v.seats.map(() => -1), inp: null, spd: 0 })), vehSeq: this.vehSeq };
   }
 
   /** セーブから再開：同じシードで世界を作り直し、変化と状態を戻す。ロビーの各スロットに保存された人を割り当てる */
@@ -2335,13 +2336,32 @@ export class HostSimulation {
       picked.push(r);
       return r;
     };
-    const make = (r: (typeof roads)[number] | null, kind: 'sedan' | 'pickup', fuel: number) => {
+    const make = (r: (typeof roads)[number] | null, kind: 'sedan' | 'pickup' | 'bike', fuel: number) => {
       if (!r) return;
-      const maxHp = kind === 'pickup' ? 360 : 280;
-      this.vehicles.push({ id: this.vehSeq++, kind, x: (r.x + 0.5) * TILE, y: (r.y + 0.5) * TILE, a: r.horiz ? 0 : Math.PI / 2, spd: 0, fuel, hp: maxHp * 0.35, maxHp, broken: true, seats: [-1, -1, -1], inp: null, noiseT: 0 });
+      const maxHp = VKIND[kind].hp;
+      this.vehicles.push({ id: this.vehSeq++, kind, x: (r.x + 0.5) * TILE, y: (r.y + 0.5) * TILE, a: r.horiz ? 0 : Math.PI / 2, spd: 0, fuel, hp: maxHp * 0.35, maxHp, broken: true, seats: Array(VKIND[kind].seats).fill(-1), inp: null, noiseT: 0 });
     };
     make(pick(14, 30), 'pickup', 18);
     for (const [lo, hi] of [[35, 70], [50, 100], [70, 130], [90, 160], [110, 190]] as [number, number][]) make(pick(lo, hi), Math.random() < 0.4 ? 'pickup' : 'sedan', Math.round(5 + Math.random() * 30));
+    // バイク：速いが 1 人乗りでうるさい
+    make(pick(18, 60), 'bike', 30);
+    make(pick(60, 140), 'bike', 15);
+    // ボート：川岸に。直さなくても動く（燃料は少し）
+    const shore: { x: number; y: number; d: number }[] = [];
+    for (let y = 4; y < MAP_H - 4; y += 2)
+      for (let x = 4; x < MAP_W - 4; x += 2) {
+        if (!boatFits(this.world as unknown as TileWorld, (x + 0.5) * TILE, (y + 0.5) * TILE)) continue;
+        let land = false;
+        for (let k = 2; k <= 3 && !land; k++) for (const [dx, dy] of [[k, 0], [-k, 0], [0, k], [0, -k]]) if (!this.world.solid(x + dx, y + dy) && this.world.terrainAt(x + dx, y + dy) !== T_SHALLOW) land = true;
+        if (land) shore.push({ x, y, d: Math.hypot(x - BASE_TX, y - BASE_TY) });
+      }
+    shore.sort((a, b) => a.d - b.d);
+    const boats: typeof shore = [];
+    for (const want of [25, 70, 120]) {
+      const c = shore.filter((q) => q.d >= want && boats.every((b) => Math.hypot(b.x - q.x, b.y - q.y) > 30))[0];
+      if (c) boats.push(c);
+    }
+    for (const b of boats.slice(0, 2)) this.vehicles.push({ id: this.vehSeq++, kind: 'boat', x: (b.x + 0.5) * TILE, y: (b.y + 0.5) * TILE, a: 0, spd: 0, fuel: 25, hp: VKIND.boat.hp * 0.7, maxHp: VKIND.boat.hp, broken: false, seats: Array(3).fill(-1), inp: null, noiseT: 0 });
   }
 
   /** 近くの車（車体のまわり 1 マスちょっと） */
@@ -2361,10 +2381,10 @@ export class HostSimulation {
   /** [F]：後ろならトランク、壊れていたら修理、燃料が少なければ給油、それ以外は乗る */
   private useVehicle(p: SimPlayer, v: SimVehicle): void {
     const tp = trunkPos(v);
-    const name = v.kind === 'pickup' ? 'ピックアップトラック' : 'セダン';
+    const name = VKIND[v.kind]?.name ?? '車';
     if (Math.hypot(tp.x - p.x, tp.y - p.y) < 30 && Math.abs(v.spd) < 20) {
       const id = trunkId(v);
-      if (!this.contents.has(id)) this.contents.set(id, emptyBag(VEHICLE.trunkSlots));
+      if (!this.contents.has(id)) this.contents.set(id, emptyBag(VKIND[v.kind]?.trunk ?? VEHICLE.trunkSlots));
       p.viewing = id;
       this.pop(p, 'トランクを開けた', '#d8c48a', 'loot');
       return;
@@ -2408,6 +2428,30 @@ export class HostSimulation {
 
   private exitVehicle(p: SimPlayer, force = false): void {
     const v = this.vehicles.find((q) => q.id === p.veh);
+    // ボート：岸のそばでないと降りられない
+    if (v && v.kind === 'boat') {
+      let spot: [number, number] | null = null;
+      for (let r = 40; r <= 120 && !spot; r += 20)
+        for (let k = 0; k < 16 && !spot; k++) {
+          const a = (k / 16) * Math.PI * 2;
+          const x = v.x + Math.cos(a) * r;
+          const y = v.y + Math.sin(a) * r;
+          const tx = Math.floor(x / TILE);
+          const ty = Math.floor(y / TILE);
+          if (!this.world.solid(tx, ty) && this.world.terrainAt(tx, ty) !== T_SHALLOW && this.world.terrainAt(tx, ty) !== T_BRIDGE) spot = [x, y];
+        }
+      if (!spot && !force) return this.pop(p, '岸に寄せてから降りる', '#c87a6a', 'error');
+      const i = v.seats.indexOf(p.id);
+      if (i >= 0) v.seats[i] = -1;
+      if (i === 0) v.inp = null;
+      p.veh = undefined;
+      p.seat = undefined;
+      if (spot) {
+        p.x = spot[0];
+        p.y = spot[1];
+      }
+      return;
+    }
     p.veh = undefined;
     p.seat = undefined;
     if (!v) return;
@@ -2432,7 +2476,7 @@ export class HostSimulation {
   private updateVehicles(dt: number): void {
     for (const v of this.vehicles) {
       // 席の確認：降りた・ダウンした・通信が切れた人は席から外す
-      for (let i = 0; i < 3; i++) {
+      for (let i = 0; i < v.seats.length; i++) {
         const id = v.seats[i];
         if (id < 0) continue;
         const p = this.players.find((q) => q.id === id);
@@ -2465,7 +2509,7 @@ export class HostSimulation {
         }
       if (hit > 180) {
         v.hp -= (hit - 180) * 0.12;
-        this.events.push({ k: 'crash', x: v.x + Math.cos(v.a) * 26, y: v.y + Math.sin(v.a) * 26, hard: Math.min(1, hit / VEHICLE.maxSpeed) });
+        this.events.push({ k: 'crash', x: v.x + Math.cos(v.a) * 26, y: v.y + Math.sin(v.a) * 26, hard: Math.min(1, hit / (VKIND[v.kind]?.maxSpeed ?? VEHICLE.maxSpeed)) });
         if (hit > 400)
           for (const id of v.seats) {
             if (id < 0) continue;
@@ -2516,7 +2560,7 @@ export class HostSimulation {
         v.noiseT -= dt;
         if (v.noiseT <= 0) {
           v.noiseT = 0.6;
-          this.makeNoise(v.x, v.y, 280 + speed * 0.7, false);
+          this.makeNoise(v.x, v.y, (280 + speed * 0.7) * (VKIND[v.kind]?.noise ?? 1), false);
         }
       }
       if (v.hp <= 0 && !v.broken) {
