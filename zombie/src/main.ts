@@ -141,6 +141,30 @@ document.getElementById('run-row')?.addEventListener('click', (e) => {
 });
 renderRunMode();
 
+// ---------------- 始め方（新しく始めるとき） ----------------
+let runStart = 'base';
+try {
+  const v = localStorage.getItem('dn2d.start');
+  if (v === 'cabin' || v === 'city' || v === 'car') runStart = v;
+} catch {
+  /* 既定 */
+}
+function renderStart(): void {
+  for (const b of document.querySelectorAll<HTMLElement>('[data-start]')) b.classList.toggle('on', b.dataset.start === runStart);
+}
+document.getElementById('start-row')?.addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>('[data-start]');
+  if (!b) return;
+  runStart = b.dataset.start!;
+  try {
+    localStorage.setItem('dn2d.start', runStart);
+  } catch {
+    /* 無視 */
+  }
+  renderStart();
+});
+renderStart();
+
 // ---------------- ルールの変化（新しく始めるとき） ----------------
 let runMods: string[] = [];
 try {
@@ -228,6 +252,7 @@ function startAsHost(m: 'solo' | 'host', players: LobbyPlayer[], save: SaveData 
   if (!save) {
     sim.setRunMode(runMode);
     sim.setMods(runMods);
+    sim.setStart(runStart);
   }
   // 続きからのときは、生成直後からの変化をすべてゲストに渡す
   const info: StartInfo = save ? { players, seed: sim.seed, ...sim.fullWorldDiff() } : { players, seed: sim.seed, ...sim.fullWorldDiff() };
@@ -266,6 +291,7 @@ function startLocal(cfg: LocalPlayerCfg[], save: SaveData | null): void {
   if (!save) {
     sim.setRunMode(runMode);
     sim.setMods(runMods);
+    sim.setStart(runStart);
   }
   const info: StartInfo = save ? { players, seed: sim.seed, ...sim.fullWorldDiff() } : { players, seed: sim.seed, ...sim.fullWorldDiff() };
   if (import.meta.env.DEV) Object.assign(window, { __sim: sim, __audio: audio });

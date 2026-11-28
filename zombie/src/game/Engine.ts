@@ -2537,6 +2537,91 @@ export class HostSimulation {
   /** 救助を呼ぶ前の確認（もう一度 [F]） */
   private callConfirm = new Map<number, number>();
 
+  /** 始め方：拠点（いつもの）・森の山小屋・街の真ん中・車ひとつ */
+  start: 'base' | 'cabin' | 'city' | 'car' = 'base';
+  setStart(choice: string): void {
+    const c = choice === 'cabin' || choice === 'city' || choice === 'car' ? choice : 'base';
+    this.start = c;
+    if (c === 'base') return;
+    const place = (tx: number, ty: number) => {
+      this.players.forEach((p, i) => {
+        const a = (i / Math.max(1, this.players.length)) * Math.PI * 2;
+        p.x = (tx + 0.5) * TILE + Math.cos(a) * 26;
+        p.y = (ty + 0.5) * TILE + Math.sin(a) * 26;
+        moveCircle(p, 0, 0, PLAYER.radius, this.world);
+      });
+    };
+    const freeIn = (l: Location): [number, number] | null => {
+      for (let t = 0; t < 200; t++) {
+        const x = l.x + 1 + Math.floor(Math.random() * Math.max(1, l.w - 2));
+        const y = l.y + 1 + Math.floor(Math.random() * Math.max(1, l.h - 2));
+        if (!this.world.solid(x, y) && !this.world.objAt(x, y) && INDOOR_FLOORS.has(this.world.terrainAt(x, y))) return [x, y];
+      }
+      return null;
+    };
+    const pickLoc = (ok: (l: Location) => boolean): { l: Location; spot: [number, number] } | null => {
+      const cands = this.world.locations.filter((l) => l.kind !== 'base' && l.kind !== 'ruin' && ok(l)).sort(() => Math.random() - 0.5);
+      for (const l of cands) {
+        const spot = freeIn(l);
+        if (spot) return { l, spot };
+      }
+      return null;
+    };
+    let where = '';
+    if (c === 'cabin' || c === 'city') {
+      const want = c === 'cabin' ? 'forest' : 'commercial';
+      const hit =
+        (c === 'cabin' ? pickLoc((l) => l.name.includes('山小屋') && l.tier <= 2) ?? pickLoc((l) => l.name.includes('山小屋')) : pickLoc((l) => (l.kind === 'market' || l.kind === 'gas') && l.tier === 2)) ??
+        pickLoc((l) => l.tier <= (c === 'cabin' ? 2 : 3) && districtAt(this.world.districts, l.x + 1, l.y + 1)?.kind === want) ??
+        pickLoc((l) => l.tier === 2);
+      if (hit) {
+        place(hit.spot[0], hit.spot[1]);
+        where = hit.l.name;
+        // 始めた建物に寝床を 1 つ（夜はここで眠れる）。ここが「戻る場所」
+        for (let t = 0; t < 60; t++) {
+          const x = hit.l.x + 1 + Math.floor(Math.random() * Math.max(1, hit.l.w - 2));
+          const y = hit.l.y + 1 + Math.floor(Math.random() * Math.max(1, hit.l.h - 2));
+          if (this.world.solid(x, y) || this.world.objAt(x, y) || !INDOOR_FLOORS.has(this.world.terrainAt(x, y)) || Math.hypot(x - hit.spot[0], y - hit.spot[1]) < 1.5) continue;
+          const cot: SimObj = { id: this.nextObjId++, kind: 'cot', tx: x, ty: y, hp: 150, maxHp: 150, ready: 0, regrowT: 0 };
+          this.world.setObj(cot);
+          this.changed.add(cot.id);
+          break;
+        }
+        for (const p of this.players) p.home = { x: p.x, y: p.y };
+      }
+      for (const p of this.players) {
+        if (c === 'cabin') {
+          p.prim = { id: 'hunting', n: 1, w: { mag: WEAPON_STATS.hunting.magSize } };
+          addItem(p.bag, ammoOf('hunting'), 10);
+          addItem(p.bag, 'can', 1);
+          addItem(p.bag, 'cloth', 2);
+        } else {
+          addItem(p.bag, 'ammo9', 30);
+          addItem(p.bag, 'medkit', 1);
+        }
+      }
+    } else {
+      // 車ひとつ：危険度 2 の道路の上に、直したピックアップと燃料。拠点まで帰るのが最初の目標
+      const v = this.vehicles.find((q) => q.kind === 'pickup') ?? this.vehicles[0];
+      for (let t = 0; t < 400 && v; t++) {
+        const x = 20 + Math.floor(Math.random() * (MAP_W - 40));
+        const y = 20 + Math.floor(Math.random() * (MAP_H - 40));
+        if (this.world.terrainAt(x, y) !== T_ROAD || tierAtDistance(Math.hypot(x - BASE_TX, y - BASE_TY)) !== 2) continue;
+        v.x = (x + 0.5) * TILE;
+        v.y = (y + 0.5) * TILE;
+        v.broken = false;
+        v.hp = v.maxHp;
+        v.fuel = 100;
+        place(x, y + 2);
+        where = `${directionName(x, y)}の道路`;
+        break;
+      }
+      for (const p of this.players) addItem(p.bag, 'fuel', 1);
+    }
+    const label = { cabin: '森の山小屋', city: '街の真ん中', car: '車ひとつ' }[c];
+    this.events.push({ k: 'feed', cat: 'info', t: `始め方：${label}（${where}）— 拠点まで約 ${Math.round(Math.hypot(this.players[0].x / TILE - BASE_TX, this.players[0].y / TILE - BASE_TY))}m（地図の家の印）。夜までに安全な場所を確保しよう`, c: '#e0a33a' });
+  }
+
   /** ルールの変化（新しいゲームの開始時に選ぶ） */
   mods = new Set<ModId>();
   setMods(ids: string[]): void {

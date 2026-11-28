@@ -2389,3 +2389,10 @@ body > .note-card {
   color: #c9a88a;
   margin-top: 2px;
 }
+
+.start-opts {
+  grid-template-columns: repeat(4, 1fr);
+}
+.start-row {
+  margin-top: -4px;
+}
