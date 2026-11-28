@@ -112,6 +112,7 @@ import { ASK_ITEMS, makePerson, moraleMorning, moraleMul, type Person, TRAIT_NAM
 import { buildUnderground, isUnderId, type UnderLink, UNDER_ID } from './underground';
 import { buildUpstairs, isUpperId, UPPER_ID } from './upstairs';
 import { type Broadcast, type BcKind, dir8, fill, TEMPLATES } from './broadcasts';
+import { BUFF_NAME, type BuffId, dishOf } from './food';
 import { clampRep, type Rep, raidChance, START_REP, tribute } from './factions';
 import { buyLot, buyPrice, sellPrice, TRADE_ID, traderDay, traderStock } from './trade';
 import { BUILD_ID_START, type DistrictKind, districtAt, directionName, EDGE_BAND, edgeDistance, generateWorld, type Location, locationAt, objIsSolid, tierAtDistance, TileWorld, type WZone, zoneAt } from './world';
@@ -1092,6 +1093,7 @@ export class HostSimulation {
         ...(p.coin ? { coin: p.coin } : {}),
         ...(p.inf ? { inf: Math.round(p.inf) } : {}),
         ...(p.layer ? { layer: p.layer } : {}),
+        ...(p.bf && Object.keys(p.bf).length ? { bf: Object.fromEntries(Object.entries(p.bf).map(([k, v]) => [k, Math.ceil(v as number)])) } : {}),
         searchId: p.search ? p.search.cid : 0,
         searchP: p.search ? r2(p.search.t / p.search.dur) : 0,
         viewing: p.viewing,
@@ -1190,9 +1192,11 @@ export class HostSimulation {
     }
     for (const p of this.players) {
       this.quiet = !!p.layer;
+      this.noiseMul = p.bf?.calm ? 0.7 : 1;
       this.updatePlayer(p, dt);
     }
     this.quiet = false;
+    this.noiseMul = 1;
     this.updateRevive(dt);
     this.flowTimer -= dt;
     if (this.flowTimer <= 0) {
@@ -1469,6 +1473,19 @@ export class HostSimulation {
     const cfy = (CAMPFIRE_TILE.y + 0.5) * TILE;
     const resting = Math.hypot(p.x - cfx, p.y - cfy) < 170 || !!this.nearKind(p, FIRE_KINDS, 170);
     this.updateInfection(p, dt);
+    // 料理の効果：時間が減る・回復
+    if (p.bf) {
+      let changed = false;
+      for (const k of Object.keys(p.bf) as BuffId[]) {
+        p.bf[k]! -= dt;
+        if (p.bf[k]! <= 0) {
+          delete p.bf[k];
+          changed = true;
+        }
+      }
+      if (p.bf.regen && p.status === 'alive') p.hp = Math.min(p.maxHp, p.hp + 0.6 * dt);
+      if (changed) this.updateMoveMods(p);
+    }
     if (!resting) p.hunger = Math.max(0, p.hunger - (100 / PLAYER.hungerSeconds) * dt * ((p.rested ?? 0) > 0 ? 0.75 : 1) * (this.winter() ? 1.3 : 1) * (p.job === 'cook' ? 0.85 : 1));
     if (p.hunger <= 0) {
       p.hp -= PLAYER.starveDps * dt;
@@ -1589,7 +1606,7 @@ export class HostSimulation {
     // 地下：下水のガスで汚染が上がる（水路の上ほど強い。地下鉄の線路はましだが、抜けはしない）
     const gas = p.layer === 1 ? (this.under.terrainAt(tx, ty) === T_SHALLOW ? 1.2 : this.under.terrainAt(tx, ty) === T_FLOOR ? 0.1 : 0.4) : 0;
     const rate = p.layer ? gas : band * band * 34 + band * 4 + deep + (loc?.hot ? 2.2 : 0);
-    if (rate > 0.05) p.tox = Math.min(100, p.tox + rate * dt);
+    if (rate > 0.05) p.tox = Math.min(100, p.tox + rate * dt * (p.bf?.clean ? 0.5 : 1));
     else p.tox = Math.max(0, p.tox - (inBase(p.x, p.y) ? 14 : 3) * dt);
     // 段階ごとの警告
     const stage = p.tox >= 80 ? 3 : p.tox >= 50 ? 2 : p.tox >= 20 ? 1 : 0;
@@ -1678,7 +1695,7 @@ export class HostSimulation {
         });
       }
       // 反動：連射するほどばらつきが増える（グリップ・スキルで軽減）
-      p.heat = Math.min(HEAT_MAX[slot.id as WeaponId] ?? 0.35, p.heat + w.recoil * sk.recoilMul * (p.job === 'soldier' ? 0.7 : 1));
+      p.heat = Math.min(HEAT_MAX[slot.id as WeaponId] ?? 0.35, p.heat + w.recoil * sk.recoilMul * (p.job === 'soldier' ? 0.7 : 1) * (p.bf?.steady ? 0.7 : 1));
       if (!(hasPerk(p.xp, 'thrift') && Math.random() < 0.2)) slot.w.mag--;
       p.shots++;
       p.fireCd += w.fireInterval;
@@ -1719,6 +1736,17 @@ export class HostSimulation {
   }
 
   private eat(p: SimPlayer, id: ItemId): void {
+    const dish = dishOf(id);
+    if (dish) {
+      removeItem(p.bag, id, 1);
+      p.hunger = Math.min(100, p.hunger + dish.hunger * (p.job === 'cook' ? 1.4 : 1));
+      p.hp = Math.min(p.maxHp, p.hp + dish.hp);
+      p.bf = { ...(p.bf ?? {}) };
+      for (const b of dish.buffs) p.bf[b] = Math.max(p.bf[b] ?? 0, dish.dur * (p.job === 'cook' ? 1.25 : 1));
+      this.updateMoveMods(p);
+      this.pop(p, `${dish.name}：${dish.buffs.map((b) => BUFF_NAME[b]).join('・')}（${Math.round(dish.dur / 60)}分）`, '#e0b25a', 'eat');
+      return;
+    }
     if (id === 'stew' || id === 'tea') {
       removeItem(p.bag, id, 1);
       const was = (p.rested ?? 0) > 0;
@@ -2243,7 +2271,7 @@ export class HostSimulation {
       p.heavyTold = true;
       this.pop(p, '大型バッテリーは重い：ひとりだと遅い。仲間がそばにいれば二人で運べる', '#e0c060');
     }
-    p.spdMul = r2((p.frac === 1 ? 0.7 : p.frac === 2 ? 0.88 : 1) * (1 - 0.18 * k) * hv);
+    p.spdMul = r2((p.frac === 1 ? 0.7 : p.frac === 2 ? 0.88 : 1) * (1 - 0.18 * k) * hv * (p.bf?.fast ? 1.15 : 1));
     p.noDash = p.frac === 1;
   }
 
@@ -2274,6 +2302,7 @@ export class HostSimulation {
       if (this.winter()) gain += this.phase === 'night' ? 0.22 : 0.13;
     }
     if (countItem(p.bag, 'coat') > 0) gain *= 0.5;
+    if (p.bf?.warm) gain *= 0.3;
     const coldBefore = p.cold ?? 0;
     let c = coldBefore;
     if (warm) c -= 5 * dt;
@@ -2846,6 +2875,8 @@ export class HostSimulation {
   ulinks: UnderLink[] = [];
   /** 地下で出した音は地上に届かない（そのプレイヤーの処理中だけ立てる） */
   private quiet = false;
+  /** そのプレイヤーの処理中の音の倍率（料理「静か」） */
+  private noiseMul = 1;
   worldOf(p: { layer?: number }): TileWorld<SimObj> {
     return p.layer === 1 ? this.under : p.layer === 2 ? this.upper : this.world;
   }
@@ -3083,8 +3114,17 @@ export class HostSimulation {
     if (next >= 75) p.hp = Math.max(Math.min(p.hp, p.maxHp * 0.25), p.hp - 0.4 * dt);
     if (next >= 100) {
       p.inf = 40;
-      this.events.push({ k: 'feed', cat: 'danger', t: `${p.name} が感染で倒れた…`, c: '#e05a5a', snd: 'alarm' });
-      this.downPlayer(p);
+      // 仲間がいればダウン（助け起こしてもらう）。ひとりなら死なずに、HP 10・へとへとで意識を取り戻す
+      const ally = this.players.some((q) => q !== p && q.status === 'alive' && !q.away);
+      if (ally) {
+        this.events.push({ k: 'feed', cat: 'danger', t: `${p.name} が感染で倒れた…`, c: '#e05a5a', snd: 'alarm' });
+        this.downPlayer(p);
+      } else {
+        p.hp = Math.min(p.hp, 10);
+        p.fatigue = 100;
+        p.stamina = 0;
+        this.events.push({ k: 'feed', cat: 'danger', t: `${p.name} は感染で意識を失いかけた — HP 10。抗生物質で抑えろ`, c: '#e05a5a', snd: 'alarm' });
+      }
     }
   }
   /** 研究施設：治療薬の研究データがある（見張りは手強い） */
@@ -4409,7 +4449,7 @@ export class HostSimulation {
       // 気づいていない相手への奇襲は大ダメージ
       const sneak = z.state !== 'chase' ? 2.2 : 1;
       this.events.push({ k: 'hit', x: z.x - (dx / (d || 1)) * r * 0.6, y: z.y - (dy / (d || 1)) * r * 0.6, o: p.id, a: Math.atan2(dy, dx), m: 1 });
-      this.damageZombie(z, ms.damage * sneak, p.id, dx, dy, ms.knock);
+      this.damageZombie(z, ms.damage * sneak * (p.bf?.strong ? 1.3 : 1), p.id, dx, dy, ms.knock);
       // 近接の手応え：当たると一瞬ひるむ（次の攻撃が遅れる）。巨体はひるみにくい
       z.attackCd = Math.max(z.attackCd, z.type === 'titan' || z.type === 'brute' ? 0.3 : 0.6);
       hits++;
@@ -4511,6 +4551,7 @@ export class HostSimulation {
   /** 音を立てる：範囲内のゾンビが音のした場所を調べに来る（近い銃声は即追跡） */
   private makeNoise(x: number, y: number, radius: number, gunshot: boolean): void {
     if (this.quiet) return;
+    radius *= this.noiseMul;
     radius *= this.weatherMul('noise');
     // 夜の静けさ：屋外の物音は遠くまで響き、感染体も鋭くなる
     if (this.phase === 'night' && !INDOOR_FLOORS.has(this.world.terrainAt(Math.floor(x / TILE), Math.floor(y / TILE)))) radius *= 1.25;

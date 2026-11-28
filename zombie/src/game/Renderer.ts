@@ -2,6 +2,7 @@
 // Renderer: カメラ・マップ・夜の暗闇＆懐中電灯ライティング・建築グリッド・HUD・ミニマップ
 //   見た目（キャラ・オブジェクト）の描画は Art.ts の ArtSet に委譲している
 // ============================================================
+import { BUFF_NAME, type BuffId } from './food';
 import type { GameMode, ObjSnap, PlayerSnap, VehicleSnap, ViewState, WeaponId, ZombieSnap } from '../types';
 import { Tool } from '../types';
 import { type ArtSet, type PlayerAnim, type TallQuery, VectorArt, type ZombieAnim } from './Art';
@@ -974,13 +975,15 @@ export class Renderer {
       const wmul = 1 - wfog * view.wx;
       const held = heldWeapon(p);
       const scope = held?.w.scope ? 1.3 : 1;
+      // 料理「夜目」：暗さの影響が 3 割に
+      const dk = p.bf?.nv ? dark * 0.3 : dark;
       viewers.push({
         x: p.x,
         y: p.y,
         aim: p.aim,
-        near: down ? 100 : (330 - dark * 180) * (1 - wfog * 0.5 * view.wx),
-        cone: down ? 0 : (820 - dark * 300) * wmul * scope,
-        half: down ? 0 : (0.72 - dark * 0.28) * (scope > 1 ? 0.85 : 1),
+        near: down ? 100 : (330 - dk * 180) * (1 - wfog * 0.5 * view.wx),
+        cone: down ? 0 : (820 - dk * 300) * wmul * scope,
+        half: down ? 0 : (0.72 - dk * 0.28) * (scope > 1 ? 0.85 : 1),
       });
     }
     this.vision.update(this.world, viewers);
@@ -2993,6 +2996,20 @@ export class Renderer {
     if ((me.inf ?? 0) > 0) warn(`感染 ${Math.round(me.inf ?? 0)}%`, '#e05a5a');
     // バッグがほぼ満杯：これ以上は拾えない＝帰還の合図
     if (me.bag.filter((s) => s).length >= me.bag.length - 1) warn('バッグ満杯', '#93b77c');
+    // 料理の効果（良い状態なので点滅させない）
+    for (const [k, v] of Object.entries(me.bf ?? {})) {
+      if (!v) continue;
+      const t = `${BUFF_NAME[k as BuffId] ?? k} ${Math.ceil(v / 60)}分`;
+      ctx.font = `bold 9px ${UI}`;
+      const tw = ctx.measureText(t).width + 10;
+      cx -= tw;
+      chipBox(ctx, cx, y + 4, tw, 14, '#e0b25a', false);
+      ctx.fillStyle = '#e0b25a';
+      ctx.textAlign = 'center';
+      ctx.fillText(t, cx + tw / 2, y + 11.5);
+      ctx.textAlign = 'left';
+      cx -= 4;
+    }
     // 休息済み（良い状態なので点滅させない）
     if ((me.rested ?? 0) > 0) {
       const t = `休息済み ${Math.ceil((me.rested ?? 0) / 60)}分`;

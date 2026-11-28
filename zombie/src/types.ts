@@ -167,6 +167,8 @@ export interface PlayerSnap extends MoveBody {
   job?: string;
   /** 交易の所持金 */
   coin?: number;
+  /** 料理の効果と残り秒 */
+  bf?: Partial<Record<string, number>>;
   /** 1 = 地下（下水道・地下鉄）、2 = 建物の 2 階にいる */
   layer?: number;
   /** 感染（0〜100）と、抗生物質で進まない残り秒 */

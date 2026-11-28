@@ -44,6 +44,17 @@ export type ItemId =
   | 'valuables'
   | 'antitox'
   | 'abx'
+  | 'd_nv'
+  | 'd_warm'
+  | 'd_fast'
+  | 'd_regen'
+  | 'd_steady'
+  | 'd_strong'
+  | 'd_calm'
+  | 'd_clean'
+  | 'd_feast'
+  | 'd_hotpot'
+  | 'd_night'
   | 'blueprint'
   | 'sample'
   | 'labdata'
@@ -160,6 +171,17 @@ export const ITEMS: Record<ItemId, ItemDef> = {
   stew: D('stew', '温かいシチュー', 3, 'food', 14, 1, '空腹 +60・HP +20・6分間「休息済み」（かまどで作る）'),
   tea: D('tea', 'ハーブティー', 4, 'food', 8, 1, '汚染度 -30・HP +8・2分間「休息済み」（かまどで作る）'),
   blueprint: D('blueprint', '設計図', 5, 'misc', 40, 2, '[X]/右クリックで読むと、新しいレシピを覚える（仲間と共有）。研究は段階 1 → 2 → 3'),
+  d_nv: D('d_nv', '夜目のスープ', 3, 'food', 14, 1, '空腹 +40・HP +10・8分間「夜目」：暗い所でも遠くまで見える'),
+  d_warm: D('d_warm', '生姜湯', 3, 'food', 10, 1, '空腹 +15・HP +8・8分間「体ぽかぽか」：冷えが 3 割に'),
+  d_fast: D('d_fast', '野戦シチュー', 3, 'food', 16, 1, '空腹 +55・HP +10・6分間「身軽」：歩く速さ ×1.15'),
+  d_regen: D('d_regen', '薬膳粥', 3, 'food', 16, 1, '空腹 +45・HP +15・5分間「回復」：HP が少しずつ戻る'),
+  d_steady: D('d_steady', '濃いお茶', 3, 'food', 10, 1, '空腹 +10・HP +5・6分間「手が震えない」：反動 ×0.7'),
+  d_strong: D('d_strong', '干し肉', 3, 'food', 14, 1, '空腹 +50・HP +10・6分間「力持ち」：近接の威力 ×1.3'),
+  d_calm: D('d_calm', '煮込み豆', 3, 'food', 12, 1, '空腹 +50・HP +8・6分間「静か」：足音・銃声 ×0.7'),
+  d_clean: D('d_clean', '解毒茶', 3, 'food', 12, 1, '空腹 +10・HP +5・8分間「汚染に強い」：汚染の上がり方 ×0.5'),
+  d_feast: D('d_feast', '山盛り定食', 2, 'food', 24, 2, '空腹 +80・HP +20・5分間「身軽」「力持ち」'),
+  d_hotpot: D('d_hotpot', '冬の鍋', 2, 'food', 24, 2, '空腹 +70・HP +25・8分間「体ぽかぽか」「回復」'),
+  d_night: D('d_night', '夜食のにぎり', 3, 'food', 16, 2, '空腹 +45・HP +10・6分間「夜目」「静か」'),
   abx: D('abx', '抗生物質', 3, 'med', 30, 2, '感染 -45・しばらく感染が進まない（病院で見つかる。薬品2・薬草2で作れる）'),
   sample: D('sample', '感染体の検体', 5, 'misc', 20, 2, '精鋭・巨像・酸を吐く者から採れる。治療薬の材料'),
   labdata: D('labdata', '研究データ', 1, 'misc', 0, 3, '研究施設で見つかる治療薬の製法。作業台で治療薬を作るのに要る'),

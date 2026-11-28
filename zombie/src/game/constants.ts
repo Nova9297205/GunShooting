@@ -286,6 +286,18 @@ export const RECIPES: Recipe[] = [
   { id: 'stew', name: '温かいシチュー', desc: '空腹 +60・HP +20・6分間 休息済み', bench: false, station: 'stove', cost: { water: 1, can: 1, herbs: 1 }, out: { id: 'stew', n: 1 } },
   { id: 'abx', name: '抗生物質', desc: '感染 -45・しばらく感染が進まない', bench: true, cost: { chem: 2, herbs: 2 }, out: { id: 'abx', n: 1 } },
   { id: 'cure', name: '治療薬', desc: '研究データ・検体 3 から治療薬を作る（無線で送信するともう 1 つのエンディング）', bench: true, cost: { labdata: 1, sample: 3, chem: 3, abx: 1 }, out: { id: 'cure', n: 1 } },
+  // ---- 料理の組み合わせ（かまど） ----
+  { id: 'd_nv', name: '夜目のスープ', desc: '8分間 夜目（暗い所でも遠くまで見える）', bench: false, station: 'stove', cost: { can: 1, herbs: 2, water: 1 }, out: { id: 'd_nv', n: 1 } },
+  { id: 'd_warm', name: '生姜湯', desc: '8分間 体ぽかぽか（冷えが 3 割）', bench: false, station: 'stove', cost: { herbs: 1, water: 2 }, out: { id: 'd_warm', n: 1 } },
+  { id: 'd_fast', name: '野戦シチュー', desc: '6分間 身軽（速さ ×1.15）', bench: false, station: 'stove', cost: { mre: 1, water: 1 }, out: { id: 'd_fast', n: 1 } },
+  { id: 'd_regen', name: '薬膳粥', desc: '5分間 回復（HP 0.6/秒）', bench: false, station: 'stove', cost: { can: 1, herbs: 1, chem: 1, water: 1 }, out: { id: 'd_regen', n: 1 } },
+  { id: 'd_steady', name: '濃いお茶', desc: '6分間 手が震えない（反動 ×0.7）', bench: false, station: 'stove', cost: { tea: 1, water: 1 }, out: { id: 'd_steady', n: 1 } },
+  { id: 'd_strong', name: '干し肉', desc: '6分間 力持ち（近接 ×1.3）', bench: false, station: 'stove', cost: { can: 2 }, out: { id: 'd_strong', n: 1 } },
+  { id: 'd_calm', name: '煮込み豆', desc: '6分間 静か（音 ×0.7）', bench: false, station: 'stove', cost: { can: 2, water: 1 }, out: { id: 'd_calm', n: 1 } },
+  { id: 'd_clean', name: '解毒茶', desc: '8分間 汚染に強い（×0.5）', bench: false, station: 'stove', cost: { tea: 1, herbs: 2 }, out: { id: 'd_clean', n: 1 } },
+  { id: 'd_feast', name: '山盛り定食', desc: '5分間 身軽＋力持ち', bench: false, station: 'stove', cost: { mre: 1, can: 1, water: 1 }, out: { id: 'd_feast', n: 1 } },
+  { id: 'd_hotpot', name: '冬の鍋', desc: '8分間 体ぽかぽか＋回復', bench: false, station: 'stove', cost: { can: 1, mre: 1, herbs: 1, water: 1 }, out: { id: 'd_hotpot', n: 1 } },
+  { id: 'd_night', name: '夜食のにぎり', desc: '6分間 夜目＋静か', bench: false, station: 'stove', cost: { can: 1, mre: 1 }, out: { id: 'd_night', n: 1 } },
   { id: 'tea', name: 'ハーブティー', desc: '汚染度 -30・HP +8・2分間 休息済み', bench: false, station: 'stove', cost: { water: 1, herbs: 1 }, out: { id: 'tea', n: 1 } },
   { id: 'tools', name: '工具セット', desc: '拠点強化の素材', bench: true, lv: 3, cost: { scrap: 10, parts: 2 }, out: { id: 'tools', n: 1 } },
   // ---- 設計図（研究）：段階 1 → 3 つ覚えると段階 2 → 3 つ覚えると段階 3 ----
