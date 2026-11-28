@@ -358,6 +358,8 @@ export interface ViewState {
   npcs?: { id: number; x: number; y: number; a: number; hp: number; role: string; follow: number }[];
   /** 交易：拠点に来ている商人 */
   trader?: { x: number; y: number };
+  /** 謎の放送（新しい順に 4 つまで） */
+  bc?: { id: number; text: string; found: boolean; day: number }[];
   /** 治療薬の進み具合 */
   cure?: { made: boolean; data: boolean; samples: number };
   /** 世界の変化（火事・停電・洪水・縄張り） */

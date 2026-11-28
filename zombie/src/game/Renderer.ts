@@ -3402,7 +3402,8 @@ export class Renderer {
     const x = this.w - pw - 12;
     const y = this.miniBottom + 10;
     const cu = view.cure;
-    const ph = cu ? 64 : 50;
+    const bcOpen = (view.bc ?? []).filter((b) => !b.found);
+    const ph = (cu ? 64 : 50) + (bcOpen.length ? 14 : 0);
     panel(ctx, x, y, pw, ph);
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
@@ -3427,6 +3428,12 @@ export class Renderer {
       while (ctx.measureText(c2).width > pw - 20 && c2.length > 4) c2 = c2.slice(0, -2) + '…';
       ctx.fillStyle = '#7fe0c0';
       ctx.fillText(c2, x + 10, y + 55);
+    }
+    if (bcOpen.length) {
+      let b2 = `📻 ${bcOpen[bcOpen.length - 1].text.replace(/^[…\s]+/, '')}`;
+      while (ctx.measureText(b2).width > pw - 20 && b2.length > 4) b2 = b2.slice(0, -2) + '…';
+      ctx.fillStyle = '#d8b8f0';
+      ctx.fillText(b2, x + 10, y + (cu ? 69 : 55));
     }
     this.tutH += ph + 8;
   }
@@ -4051,6 +4058,32 @@ export class Renderer {
     ctx.restore();
     this.drawMapRoutes(ctx, X, Y, s);
     this.drawZonesMap(view, X, Y, s, true);
+    // 謎の放送の手がかり（印は出さない。文だけ）
+    {
+      const list = view.bc ?? [];
+      if (list.length) {
+        ctx.font = `bold 11px ${UI}`;
+        const lines = list.map((b) => `${b.found ? '✓' : '📻'} DAY ${b.day}：${b.text}`);
+        const bw = Math.min(mw - 20, Math.max(...lines.map((t) => ctx.measureText(t).width)) + 20);
+        const bh = 20 + lines.length * 16;
+        const bx = mx + 10;
+        const by = my + mh - bh - 10;
+        ctx.fillStyle = 'rgba(10,8,16,0.82)';
+        ctx.fillRect(bx, by, bw, bh);
+        ctx.strokeStyle = 'rgba(216,184,240,0.6)';
+        ctx.strokeRect(bx + 0.5, by + 0.5, bw - 1, bh - 1);
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#d8b8f0';
+        ctx.fillText('// 謎の放送（手がかりから場所を探す）', bx + 8, by + 10);
+        lines.forEach((t, i) => {
+          let u = t;
+          while (ctx.measureText(u).width > bw - 16 && u.length > 4) u = u.slice(0, -2) + '…';
+          ctx.fillStyle = list[i].found ? '#8a8478' : '#efe4ff';
+          ctx.fillText(u, bx + 8, by + 26 + i * 16);
+        });
+      }
+    }
     // 地下の出入口（マンホール・地下鉄の駅・地下のはしご）
     for (const o of this.world.objects.values()) {
       if (o.kind !== 'manhole' && o.kind !== 'stairs' && o.kind !== 'ladder') continue;

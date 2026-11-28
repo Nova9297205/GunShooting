@@ -5,8 +5,8 @@
 //   guest : 入力を送りつつ自機の移動・照準・射撃エフェクトをクライアント側予測で即時反映、
 //           他プレイヤー・ゾンビ・弾はスナップショット間を線形補間して描画
 // ============================================================
-import { buildUnderground, isUnderId } from './underground';
-import { buildUpstairs, isUpperId } from './upstairs';
+import { buildUnderground, isUnderId, UNDER_ID } from './underground';
+import { buildUpstairs, isUpperId, UPPER_ID } from './upstairs';
 import { TRADE_ID } from './trade';
 import { ACHVS, CODEX, markAchv, markCodex } from './achievements';
 import { isTouchDevice, TouchControls } from '../ui/TouchControls';
@@ -443,8 +443,8 @@ export class GameSession {
 
   /** 変化したオブジェクトを、地上か地下の地図へ */
   private putObj(ob: ObjSnap): void {
-    if (isUnderId(ob.id) && this.under.objects.has(ob.id)) this.under.setObj({ ...ob });
-    else if (isUpperId(ob.id) && this.upper.objects.has(ob.id)) this.upper.setObj({ ...ob });
+    if (isUnderId(ob.id) && (this.under.objects.has(ob.id) || ob.id - UNDER_ID >= 5000)) this.under.setObj({ ...ob });
+    else if (isUpperId(ob.id) && (this.upper.objects.has(ob.id) || ob.id - UPPER_ID >= 5000)) this.upper.setObj({ ...ob });
     else this.surface.setObj({ ...ob });
   }
 
@@ -669,6 +669,7 @@ export class GameSession {
       npcs: L.npcs,
       trader: L.trader,
       wz: L.wz,
+      bc: L.bc,
       cure: L.cure,
       rep: L.rep,
       raid: L.raid,

@@ -107,8 +107,9 @@ import { cleanMods, MODS, type ModId, modMult } from './mods';
 import { TUT_ALL, TUT_BUILD, TUT_CRAFT, TUT_DANGER, TUT_DRIVE, TUT_EVERY, TUT_HORDE, TUT_JOB, TUT_PART, TUT_REWARD, TUT_SEARCH, TUT_SLEEP, TUT_STEPS, TUT_UPGRADE, TUT2_ALL, TUT2_REWARD, TUT2_STEPS } from './tutorial';
 import { ACHVS, emptyRun, type RunStats } from './achievements';
 import { ASK_ITEMS, makePerson, moraleMorning, moraleMul, type Person, TRAIT_NAME } from './people';
-import { buildUnderground, isUnderId, type UnderLink } from './underground';
-import { buildUpstairs, isUpperId } from './upstairs';
+import { buildUnderground, isUnderId, type UnderLink, UNDER_ID } from './underground';
+import { buildUpstairs, isUpperId, UPPER_ID } from './upstairs';
+import { type Broadcast, type BcKind, dir8, fill, TEMPLATES } from './broadcasts';
 import { clampRep, type Rep, raidChance, START_REP, tribute } from './factions';
 import { buyLot, buyPrice, sellPrice, TRADE_ID, traderDay, traderStock } from './trade';
 import { BUILD_ID_START, type DistrictKind, districtAt, directionName, EDGE_BAND, edgeDistance, generateWorld, type Location, locationAt, objIsSolid, tierAtDistance, TileWorld, type WZone, zoneAt } from './world';
@@ -763,7 +764,7 @@ export class HostSimulation {
 
   /** 追加の保存項目（拡張用） */
   protected saveExtra(): Record<string, unknown> {
-    return { cure: this.cure, zones: this.world.zones, zoneSeq: this.zoneSeq, people: this.people, morale: this.morale, rep: this.rep, raid: this.raid, trader: this.trader, tstock: this.trader ? this.contents.get(TRADE_ID) : undefined, ach: { run: this.run, got: [...this.achGot], codex: [...this.codexGot] }, titansKilled: this.titansKilled, weekly: this.weekly, mods: [...this.mods], locks: [...this.locks.entries()].map(([k, v]) => [k, v.levers]), survivors: this.survivors, notesRead: this.notesRead, runMode: this.runMode, rescue: this.rescue, rsites: this.rsites, sites: this.sites, siteSeq: this.siteSeq, jobs: this.jobs, jobSeq: this.jobSeq, radioDone: this.radioDone, vehicles: this.vehicles.map((v) => ({ ...v, seats: v.seats.map(() => -1), inp: null, spd: 0 })), vehSeq: this.vehSeq };
+    return { bcs: this.bcs, bcSeq: this.bcSeq, bcObj: this.bcObj, cure: this.cure, zones: this.world.zones, zoneSeq: this.zoneSeq, people: this.people, morale: this.morale, rep: this.rep, raid: this.raid, trader: this.trader, tstock: this.trader ? this.contents.get(TRADE_ID) : undefined, ach: { run: this.run, got: [...this.achGot], codex: [...this.codexGot] }, titansKilled: this.titansKilled, weekly: this.weekly, mods: [...this.mods], locks: [...this.locks.entries()].map(([k, v]) => [k, v.levers]), survivors: this.survivors, notesRead: this.notesRead, runMode: this.runMode, rescue: this.rescue, rsites: this.rsites, sites: this.sites, siteSeq: this.siteSeq, jobs: this.jobs, jobSeq: this.jobSeq, radioDone: this.radioDone, vehicles: this.vehicles.map((v) => ({ ...v, seats: v.seats.map(() => -1), inp: null, spd: 0 })), vehSeq: this.vehSeq };
   }
 
   /** セーブから再開：同じシードで世界を作り直し、変化と状態を戻す。ロビーの各スロットに保存された人を割り当てる */
@@ -788,6 +789,12 @@ export class HostSimulation {
     sim.mods = new Set(cleanMods((data.extra as { mods?: unknown } | undefined)?.mods));
     sim.weekly = (data.extra as { weekly?: string } | undefined)?.weekly ?? '';
     sim.titansKilled = (data.extra as { titansKilled?: number } | undefined)?.titansKilled ?? 0;
+    {
+      const bx = data.extra as { bcs?: Broadcast[]; bcSeq?: number; bcObj?: number } | undefined;
+      sim.bcs = bx?.bcs ?? [];
+      sim.bcSeq = bx?.bcSeq ?? 0;
+      sim.bcObj = bx?.bcObj ?? 0;
+    }
     const cx2 = (data.extra as { cure?: { lab: boolean; made: boolean } } | undefined)?.cure;
     if (cx2) sim.cure = { ...cx2 };
     const zx = data.extra as { zones?: WZone[]; zoneSeq?: number } | undefined;
@@ -823,8 +830,8 @@ export class HostSimulation {
       sim.everRemoved.add(id);
     }
     for (const o of data.objs) {
-      if (isUnderId(o.id) && sim.under.objects.has(o.id)) sim.under.setObj({ ...o });
-      else if (isUpperId(o.id) && sim.upper.objects.has(o.id)) sim.upper.setObj({ ...o });
+      if (isUnderId(o.id) && (sim.under.objects.has(o.id) || o.id - UNDER_ID >= 5000)) sim.under.setObj({ ...o });
+      else if (isUpperId(o.id) && (sim.upper.objects.has(o.id) || o.id - UPPER_ID >= 5000)) sim.upper.setObj({ ...o });
       else sim.world.setObj({ ...o });
       sim.everChanged.add(o.id);
     }
@@ -1034,6 +1041,7 @@ export class HostSimulation {
       sites: [...this.sites, ...this.rsites].map((x) => ({ id: x.id, kind: x.kind, name: x.name, tx: x.tx, ty: x.ty, crate: x.crate, ...(x.done ? { done: true } : {}) })),
       rescue: this.rescueSnap(),
       rep: this.rep,
+      ...(this.bcs.length ? { bc: this.bcs.slice(-4).map((b) => ({ id: b.id, text: b.text, found: !!b.found, day: b.day })) } : {}),
       ...(this.cure.lab ? { cure: { made: this.cure.made, data: this.cure.made || this.rsites.some((x) => x.kind === 'lab' && x.done), samples: this.players.reduce((a, q) => a + countItem(q.bag, 'sample'), countItem(this.storage.shared, 'sample')) } } : {}),
       ...(this.world.zones.length ? { wz: this.world.zones } : {}),
       ...(this.raid ? { raid: { stage: this.raid.stage, amount: this.raid.amount, t: Math.round(this.raid.t) } } : {}),
@@ -1158,6 +1166,7 @@ export class HostSimulation {
     this.updateRaid(dt);
     this.updateZones(dt);
     this.updateTurrets(dt);
+    this.updateBroadcast();
     if ((this.achT -= dt) <= 0) {
       this.achT = 1;
       this.achTick();
@@ -1350,6 +1359,7 @@ export class HostSimulation {
         this.events.push({ k: 'banner', t: '冬が来た', s: '雪が積もった。外は冷え、食べ物は乏しい。足跡を感染体に追われる', c: '#cfe6ff', snd: 'night' });
       this.newJobs(true);
       this.peopleAsk();
+      this.bcMorning();
       this.worldChanges();
       this.newSites(true);
       this.dayTip();
@@ -2875,6 +2885,150 @@ export class HostSimulation {
       }
     return false;
   }
+  /** 謎の放送：手がかりの文と、隠された箱 */
+  bcs: Broadcast[] = [];
+  private bcSeq = 0;
+  private bcAt = -1;
+  private bcObj = 0;
+  /** 毎朝：2 日に 1 度くらい、昼のどこかで放送が流れる */
+  private bcMorning(): void {
+    if (this.day >= 2 && (this.day % 2 === 0 || Math.random() < 0.25)) this.bcAt = 9 * 60 + Math.floor(Math.random() * 7 * 60);
+  }
+  private updateBroadcast(): void {
+    if (this.bcAt < 0 || this.phase !== 'day' || this.minute() < this.bcAt) return;
+    this.bcAt = -1;
+    this.makeBroadcast();
+  }
+  /** 放送を 1 つ作る（隠し場所に箱を置いて、手がかりの文を流す）。作れたら true */
+  makeBroadcast(force?: BcKind): boolean {
+    const kinds: BcKind[] = force ? [force] : (['near', 'near', 'mark', 'bridge', 'corner', 'below', 'upstairs'] as BcKind[]).sort(() => Math.random() - 0.5);
+    const free = (W: TileWorld<SimObj>, x: number, y: number) => W.inBounds(x, y) && !W.solid(x, y) && !W.objAt(x, y) && W.terrainAt(x, y) !== T_SHALLOW;
+    const nameCount = new Map<string, number>();
+    for (const l of this.world.locations) nameCount.set(l.name, (nameCount.get(l.name) ?? 0) + 1);
+    // 名前が 1 つだけの施設（どこのことか分かるように）
+    const locs = this.world.locations.filter((l) => l.kind !== 'base' && l.tier >= 1 && l.tier <= 3 && Math.hypot(l.x - BASE_TX, l.y - BASE_TY) > 15 && nameCount.get(l.name) === 1);
+    const pickLoc = () => locs[Math.floor(Math.random() * locs.length)];
+    const DIRS: [string, number, number][] = [['北', 0, -1], ['南', 0, 1], ['東', 1, 0], ['西', -1, 0]];
+    for (const kind of kinds) {
+      for (let t = 0; t < 30; t++) {
+        let at: [number, number] | null = null;
+        let layer = 0;
+        let v: { a: string; b?: string; n?: number; c?: string } | null = null;
+        if (kind === 'near') {
+          const l = pickLoc();
+          const [b, dx, dy] = DIRS[Math.floor(Math.random() * 4)];
+          const n = 4 + Math.floor(Math.random() * 6);
+          const cx = Math.floor(l.x + l.w / 2) + dx * (Math.floor(l.w / 2) + n);
+          const cy = Math.floor(l.y + l.h / 2) + dy * (Math.floor(l.h / 2) + n);
+          if (free(this.world, cx, cy)) {
+            at = [cx, cy];
+            v = { a: l.name, b, n };
+          }
+        } else if (kind === 'mark') {
+          // 同じ名前の目印が他にあると、どれのことか分からないので使わない
+          const uniq = this.world.landmarks.filter((q) => this.world.landmarks.filter((r) => r.name === q.name).length === 1);
+          const lm = uniq[Math.floor(Math.random() * uniq.length)];
+          if (lm) {
+            const a = Math.floor(Math.random() * 8) * (Math.PI / 4);
+            const n = 6 + Math.floor(Math.random() * 7);
+            const cx = Math.round(lm.x + Math.cos(a) * n);
+            const cy = Math.round(lm.y + Math.sin(a) * n);
+            if (free(this.world, cx, cy)) {
+              at = [cx, cy];
+              v = { a: lm.name, b: dir8(cx - lm.x, cy - lm.y), n };
+            }
+          }
+        } else if (kind === 'bridge') {
+          const bs = this.world.features.bridges.filter((q) => !q.broken);
+          const br = bs[Math.floor(Math.random() * bs.length)];
+          if (br) {
+            const end = Math.random() < 0.5;
+            const cx = br.horiz ? (end ? br.x + br.w + 1 : br.x - 2) : br.x + Math.floor(br.w / 2) + (Math.random() < 0.5 ? -2 : 2);
+            const cy = br.horiz ? br.y + Math.floor(br.h / 2) + (Math.random() < 0.5 ? -2 : 2) : end ? br.y + br.h + 1 : br.y - 2;
+            if (free(this.world, cx, cy)) {
+              at = [cx, cy];
+              v = { a: br.name, b: dir8(cx - (br.x + br.w / 2), cy - (br.y + br.h / 2)) };
+            }
+          }
+        } else if (kind === 'corner') {
+          const l = pickLoc();
+          const cs: [string, number, number][] = [['北西', l.x + 1, l.y + 1], ['北東', l.x + l.w - 2, l.y + 1], ['南西', l.x + 1, l.y + l.h - 2], ['南東', l.x + l.w - 2, l.y + l.h - 2]];
+          const [c, cx, cy] = cs[Math.floor(Math.random() * 4)];
+          for (let r = 0; r < 3 && !at; r++)
+            for (let dy = -r; dy <= r && !at; dy++)
+              for (let dx = -r; dx <= r && !at; dx++) {
+                const x = cx + dx * Math.sign(l.x + l.w / 2 - cx);
+                const y = cy + dy * Math.sign(l.y + l.h / 2 - cy);
+                if (this.world.buildingAt(x, y) && free(this.world, x, y)) at = [x, y];
+              }
+          if (at) v = { a: l.name, c };
+        } else if (kind === 'below') {
+          const l = pickLoc();
+          const cx = Math.floor(l.x + l.w / 2);
+          const cy = Math.floor(l.y + l.h / 2);
+          let bd = 11;
+          for (let y = cy - 10; y <= cy + 10; y++)
+            for (let x = cx - 10; x <= cx + 10; x++) {
+              const d = Math.hypot(x - cx, y - cy);
+              if (d < bd && free(this.under, x, y)) {
+                bd = d;
+                at = [x, y];
+              }
+            }
+          if (at) {
+            layer = 1;
+            v = { a: l.name };
+          }
+        } else if (kind === 'upstairs') {
+          const ups = [...this.world.objects.values()].filter((o) => o.kind === 'upstairs');
+          const u = ups[Math.floor(Math.random() * ups.length)];
+          const l = u && locationAt(this.world.locations, u.tx, u.ty);
+          if (u && l && nameCount.get(l.name) === 1)
+            for (let k = 0; k < 40 && !at; k++) {
+              const x = u.tx + Math.floor((Math.random() - 0.5) * 12);
+              const y = u.ty + Math.floor((Math.random() - 0.5) * 10);
+              if (free(this.upper, x, y) && Math.hypot(x - u.tx, y - u.ty) > 1.5) {
+                at = [x, y];
+                layer = 2;
+                v = { a: l.name };
+              }
+            }
+        }
+        if (!at || !v) continue;
+        const W = layer === 1 ? this.under : layer === 2 ? this.upper : this.world;
+        const id = layer === 1 ? UNDER_ID + 15000 + this.bcObj++ : layer === 2 ? UPPER_ID + 15000 + this.bcObj++ : this.nextObjId++;
+        const o: SimObj = { id, kind: 'crate', tx: at[0], ty: at[1], hp: 1, maxHp: 1, ready: 1, regrowT: 0 };
+        W.setObj(o);
+        this.changed.add(id);
+        const c = emptyBag(8);
+        addItem(c, 'upkit', 1);
+        addItem(c, Math.random() < 0.5 ? 'ammo762ap' : 'ammo9ap', 15);
+        addItem(c, 'valuables', 2);
+        addItem(c, (['stim', 'abx', 'medkit', 'tools'] as ItemId[])[Math.floor(Math.random() * 4)], 1);
+        if (Math.random() < 0.5) {
+          const wid = (['rifle', 'dmr', 'shotgun', 'hunting', 'smg'] as WeaponId[])[Math.floor(Math.random() * 5)];
+          addItem(c, wid, 1, { mag: 0, ...rollQuality(2 + (Math.random() < 0.3 ? 1 : 0)) });
+        } else addItem(c, ATTACHMENTS[Math.floor(Math.random() * ATTACHMENTS.length)], 1);
+        this.contents.set(id, c);
+        const tpls = TEMPLATES[kind];
+        const tpl = Math.floor(Math.random() * tpls.length);
+        const bc: Broadcast = { id: this.bcSeq++, kind, tpl, text: fill(tpls[tpl], v), crate: id, layer, tx: at[0], ty: at[1], day: this.day };
+        this.bcs.push(bc);
+        if (this.bcs.length > 12) this.bcs.shift();
+        this.events.push({ k: 'feed', cat: 'info', t: `📻 謎の放送：${bc.text}`, c: '#d8b8f0', snd: 'alarm' });
+        return true;
+      }
+    }
+    return false;
+  }
+  /** 放送の箱を開けた */
+  private bcFound(p: SimPlayer, id: number): void {
+    const bc = this.bcs.find((q) => q.crate === id && !q.found);
+    if (!bc) return;
+    bc.found = true;
+    for (const q of this.players) if (q.status === 'alive') this.gainXp(q, 0, 25);
+    this.events.push({ k: 'banner', t: '放送の場所を見つけた', s: `${p.name} が手がかりの箱を開けた — 中に良い物がある`, c: '#d8b8f0', snd: 'clear' });
+  }
   /** 感染と治療薬：lab＝研究施設を知らせた・made＝治療薬を送信した */
   cure = { lab: false, made: false };
   private cureT = 0;
@@ -4053,6 +4207,7 @@ export class HostSimulation {
     }
     const cj = this.jobs.find((j) => j.crate === o.id && j.kind === 'cache' && !j.done);
     if (cj) this.completeJob(cj, p);
+    this.bcFound(p, o.id);
     if (o.ready && o.kind !== 'bag') this.gainXp(p, 0, 4 + this.tierAt(o.tx, o.ty) * 3 + (o.kind === 'drop' ? 15 : 0));
     if (o.id === this.dropObj && o.ready) {
       this.dropObj = null;
