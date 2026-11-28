@@ -2354,7 +2354,7 @@ export class Renderer {
       this.drawTeam(view, o.localId);
       if (me) this.drawSelfPanel(view, me);
       this.drawHotbar(o, view);
-      this.drawMinimap(view, o.localId);
+      if (!view.mods?.includes('nomap')) this.drawMinimap(view, o.localId);
       this.tutH = 0;
       // 縦が足りない枠（画面分割）・スマホでは、救助・はじめの一日・依頼を 1 行ずつに
       const slim = !!o.touch || this.h < 600;

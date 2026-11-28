@@ -259,7 +259,7 @@ export class GameSession {
     document.getElementById('btn-craft')!.onclick = () => this.craftMenu.toggle();
     document.getElementById('btn-inv')!.onclick = () => this.invPanel.toggle();
     document.getElementById('btn-map')!.onclick = () => {
-      this.mapOpen = !this.mapOpen;
+      this.mapOpen = this.prevView?.mods?.includes('nomap') ? false : !this.mapOpen;
       audio.click();
     };
     if (this.padBtn) this.padBtn.onclick = () => this.padSettings.toggle();
@@ -595,6 +595,7 @@ export class GameSession {
       locks: L.locks,
       horde: L.horde,
       winter: L.winter,
+      mods: L.mods,
       rescued: L.rescued,
       acid: L.acid,
       spits: L.spits,
@@ -716,7 +717,7 @@ export class GameSession {
     }
     // B：全体地図
     if (this.input.consume('KeyB')) {
-      this.mapOpen = !this.mapOpen;
+      this.mapOpen = this.prevView?.mods?.includes('nomap') ? false : !this.mapOpen;
       audio.click();
     }
     if (this.input.consume('KeyC')) {

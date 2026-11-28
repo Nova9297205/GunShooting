@@ -157,7 +157,7 @@ export function padText(t: string, g: Glyphs): string {
 }
 
 /** メニュー・パネルで、十字キー／左スティックで選べる要素 */
-const FOCUSABLE = '.ccard, [data-act], [data-tab], [data-id], [data-build], [data-upg], [data-mod], [data-pick], button:not([disabled]), input, select';
+const FOCUSABLE = 'summary, .ccard, [data-act], [data-tab], [data-id], [data-build], [data-upg], [data-mod], [data-pick], button:not([disabled]), input, select';
 
 /**
  * 1台のコントローラーの読み取り：スティック・ボタン（押した瞬間）・メニュー用のカーソル・振動。
@@ -787,6 +787,8 @@ if (import.meta.env?.DEV && typeof window !== 'undefined') Object.assign(window,
 
 // ---------------- 十字キーで選ぶ（空間ナビゲーション） ----------------
 function visible(el: HTMLElement): boolean {
+  // 閉じた折りたたみ（details）の中身は選ばない（見出しの summary だけ）
+  if (el.tagName !== 'SUMMARY' && el.closest('details:not([open])')) return false;
   const r = el.getBoundingClientRect();
   if (r.width < 4 || r.height < 4) return false;
   return !el.closest('.hidden') && getComputedStyle(el).visibility !== 'hidden';

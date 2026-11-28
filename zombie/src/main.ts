@@ -14,6 +14,7 @@ import { type LocalPlayerCfg, LocalSetup } from './ui/LocalSetup';
 import { clearSave, describeSave, loadSave } from './game/save';
 import type { SaveData } from './game/Engine';
 import type { GameMode, ObjKind, GameResult, LobbyPlayer, RunMode, StartInfo } from './types';
+import { cleanMods, MODS, modMult } from './game/mods';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const NAME_KEY = 'deadnights2d.name';
@@ -99,7 +100,7 @@ function renderProfile(): void {
   const recs = loadRecords().slice(0, 3);
   const recHtml = recs.length
     ? `<div class="pb-recs"><span>戦績 TOP3</span>${recs
-        .map((r, i) => `<div class="pb-rec"><i>${i + 1}</i>${r.won ? '🚁 救助 ' : ''}DAY ${r.day}・撃破 ${r.kills}・価値 ${r.value}${r.notes ? `・手記 ${r.notes}` : ''}<small>${r.mode === 'solo' ? 'ソロ' : `${r.players}人`}・${new Date(r.at).toLocaleDateString()}</small></div>`)
+        .map((r, i) => `<div class="pb-rec"><i>${i + 1}</i>${r.won ? '🚁 救助 ' : ''}DAY ${r.day}・${r.score ? `${r.score}点` : `撃破 ${r.kills}`}${r.mods?.length ? `（変化${r.mods.length}）` : ''}<small>${r.mode === 'solo' ? 'ソロ' : `${r.players}人`}・${new Date(r.at).toLocaleDateString()}</small></div>`)
         .join('')}</div>`
     : '';
   box.innerHTML = `<div class="pb-title"><span>保存済みの記録</span><span>最長生存 <b>${prof.bestDay}</b> 日 ・ 持ち帰り総額 <b>${prof.banked}</b></span></div>${SKILLS.map(
@@ -136,8 +137,37 @@ document.getElementById('run-row')?.addEventListener('click', (e) => {
     /* 無視 */
   }
   renderRunMode();
+
 });
 renderRunMode();
+
+// ---------------- ルールの変化（新しく始めるとき） ----------------
+let runMods: string[] = [];
+try {
+  runMods = cleanMods(JSON.parse(localStorage.getItem('dn2d.mods') || '[]'));
+} catch {
+  /* なし */
+}
+function renderMods(): void {
+  const box = document.getElementById('mods-chips');
+  if (!box) return;
+  box.innerHTML = MODS.map((d) => `<button class="btn small mod-chip ${runMods.includes(d.id) ? 'on' : ''}" data-mod-id="${d.id}" title="${d.desc}"><b>${d.name}</b><small>×${d.mult}</small></button>`).join('');
+  $('mods-mult').textContent = `×${modMult(runMods)}`;
+  $('mods-list').textContent = runMods.length ? MODS.filter((d) => runMods.includes(d.id)).map((d) => d.name).join('・') : '（なし・クリックで選ぶ）';
+}
+document.getElementById('mods-chips')?.addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>('[data-mod-id]');
+  if (!b) return;
+  const id = b.dataset.modId!;
+  runMods = runMods.includes(id) ? runMods.filter((x) => x !== id) : [...runMods, id];
+  try {
+    localStorage.setItem('dn2d.mods', JSON.stringify(runMods));
+  } catch {
+    /* 無視 */
+  }
+  renderMods();
+});
+renderMods();
 
 const esc = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -195,7 +225,10 @@ function startSession(m: GameMode, info: StartInfo, localId: number, sim?: HostS
 /** ソロ/ホスト：シミュレーションを作って開始 */
 function startAsHost(m: 'solo' | 'host', players: LobbyPlayer[], save: SaveData | null = null): void {
   const sim = save ? HostSimulation.fromSave(players, save) : new HostSimulation(players, (Math.random() * 0x7fffffff) | 0);
-  if (!save) sim.setRunMode(runMode);
+  if (!save) {
+    sim.setRunMode(runMode);
+    sim.setMods(runMods);
+  }
   // 続きからのときは、生成直後からの変化をすべてゲストに渡す
   const info: StartInfo = save ? { players, seed: sim.seed, ...sim.fullWorldDiff() } : { players, seed: sim.seed, ...sim.fullWorldDiff() };
   if (m === 'host') net?.startGame(info);
@@ -230,7 +263,10 @@ function startLocal(cfg: LocalPlayerCfg[], save: SaveData | null): void {
   show(null);
   const players: LobbyPlayer[] = cfg.map((c, i) => ({ id: i, name: sanitizeName(c.name, i), prof: i === 0 ? loadProfile() : undefined }));
   const sim = save ? HostSimulation.fromSave(players, save) : new HostSimulation(players, (Math.random() * 0x7fffffff) | 0);
-  if (!save) sim.setRunMode(runMode);
+  if (!save) {
+    sim.setRunMode(runMode);
+    sim.setMods(runMods);
+  }
   const info: StartInfo = save ? { players, seed: sim.seed, ...sim.fullWorldDiff() } : { players, seed: sim.seed, ...sim.fullWorldDiff() };
   if (import.meta.env.DEV) Object.assign(window, { __sim: sim, __audio: audio });
   canvas.style.display = 'none';
@@ -287,6 +323,7 @@ function showResult(r: GameResult): void {
     : r.run === 'd30'
       ? `救助まで あと ${Math.max(0, 30 - r.day)} 日だった・手記 ${r.notes ?? 0}/24`
       : `読んだ手記 ${r.notes ?? 0}/24`;
+  if (r.score) $('result-sub').textContent += ` ・ 点数 ${r.score}${r.mods?.length ? `（ルールの変化 ×${modMult(r.mods)}）` : ''}`;
   // 自分のスキル経験値・記録を保存（次回に引き継ぐ）
   const mine = r.players.find((p) => p.id === (net?.localId ?? 0));
   if (mine) {
@@ -296,7 +333,7 @@ function showResult(r: GameResult): void {
     prof.banked += mine.value;
     saveProfile(prof);
     // 戦績（上位10件）に追加
-    const { rank, best } = addRecord({ at: Date.now(), name: mine.name, day: r.day, kills: mine.kills, value: mine.value, mode, players: r.players.length, won: r.won, run: r.run, notes: r.notes });
+    const { rank, best } = addRecord({ at: Date.now(), name: mine.name, day: r.day, kills: mine.kills, value: mine.value, mode, players: r.players.length, won: r.won, run: r.run, notes: r.notes, score: r.score, mods: r.mods });
     $('result-record').textContent = best ? '★ 自己ベスト更新！' : rank <= 10 ? `戦績 ${rank} 位` : '';
   } else $('result-record').textContent = '';
   $('result-day').textContent = String(r.day);

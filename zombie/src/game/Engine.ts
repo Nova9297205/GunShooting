@@ -101,6 +101,7 @@ import {
 import { angleDiff, circleOverlapsTile, moveCircle, stepMovement } from './physics';
 import { hasPerk, PERKS, type Facility, FACILITIES, MED_REGEN, SKILLS, levelOf, sanitizeProfile, skillMods, STORAGE_SIZES } from './progression';
 import { NOTES } from './notes';
+import { cleanMods, MODS, type ModId, modMult } from './mods';
 import { TUT_ALL, TUT_BUILD, TUT_CRAFT, TUT_DANGER, TUT_DRIVE, TUT_EVERY, TUT_HORDE, TUT_JOB, TUT_PART, TUT_REWARD, TUT_SEARCH, TUT_SLEEP, TUT_STEPS, TUT_UPGRADE, TUT2_ALL, TUT2_REWARD, TUT2_STEPS } from './tutorial';
 import { BUILD_ID_START, type DistrictKind, districtAt, directionName, EDGE_BAND, edgeDistance, generateWorld, type Location, locationAt, objIsSolid, tierAtDistance, TileWorld } from './world';
 
@@ -593,7 +594,8 @@ export class HostSimulation {
   private applySkills(p: SimPlayer): void {
     const m = skillMods(p.xp);
     p.stmMax = m.staminaMax + (hasPerk(p.xp, 'wind') ? 15 : 0);
-    if (hasPerk(p.xp, 'tough') && p.maxHp < PLAYER.maxHp + 20) p.maxHp = PLAYER.maxHp + 20;
+    const baseHp = this.mods?.has('glass') ? 70 : PLAYER.maxHp;
+    if (hasPerk(p.xp, 'tough') && p.maxHp < baseHp + 20) p.maxHp = baseHp + 20;
     p.stmRegen = m.staminaRegenMul * (p.stimT > 0 ? 1.8 : 1) * ((p.rested ?? 0) > 0 ? 1.35 : 1) * ((p.cold ?? 0) >= COLD_SLOW ? 0.6 : 1);
   }
 
@@ -717,7 +719,7 @@ export class HostSimulation {
 
   /** 追加の保存項目（拡張用） */
   protected saveExtra(): Record<string, unknown> {
-    return { locks: [...this.locks.entries()].map(([k, v]) => [k, v.levers]), survivors: this.survivors, notesRead: this.notesRead, runMode: this.runMode, rescue: this.rescue, rsites: this.rsites, sites: this.sites, siteSeq: this.siteSeq, jobs: this.jobs, jobSeq: this.jobSeq, radioDone: this.radioDone, vehicles: this.vehicles.map((v) => ({ ...v, seats: [-1, -1, -1], inp: null, spd: 0 })), vehSeq: this.vehSeq };
+    return { mods: [...this.mods], locks: [...this.locks.entries()].map(([k, v]) => [k, v.levers]), survivors: this.survivors, notesRead: this.notesRead, runMode: this.runMode, rescue: this.rescue, rsites: this.rsites, sites: this.sites, siteSeq: this.siteSeq, jobs: this.jobs, jobSeq: this.jobSeq, radioDone: this.radioDone, vehicles: this.vehicles.map((v) => ({ ...v, seats: [-1, -1, -1], inp: null, spd: 0 })), vehSeq: this.vehSeq };
   }
 
   /** セーブから再開：同じシードで世界を作り直し、変化と状態を戻す。ロビーの各スロットに保存された人を割り当てる */
@@ -739,6 +741,7 @@ export class HostSimulation {
     sim.runMode = rx?.runMode ?? 'endless';
     if (rx?.rescue) sim.rescue = { ...rx.rescue };
     sim.notesRead = (data.extra as { notesRead?: number } | undefined)?.notesRead ?? 0;
+    sim.mods = new Set(cleanMods((data.extra as { mods?: unknown } | undefined)?.mods));
     sim.survivors = (data.extra as { survivors?: string[] } | undefined)?.survivors ?? [];
     const lk = (data.extra as { locks?: [number, number[]][] } | undefined)?.locks;
     if (lk) sim.locks = new Map(lk.map(([k, v]) => [k, { levers: v, pulled: new Map() }]));
@@ -903,7 +906,7 @@ export class HostSimulation {
       if (p.status !== 'alive' || inBase(p.x, p.y)) continue;
       const d = Math.round(Math.hypot(p.x / TILE - BASE_TX, p.y / TILE - BASE_TY));
       const secs = Math.round((d * TILE) / PLAYER.speed);
-      const horde = isHordeDay(this.day);
+      const horde = this.hordeDay(this.day);
       this.events.push({ k: 'feed', cat: 'danger', t: `${horde ? '今夜は大群の夜！ ' : ''}日没まで約2時間：拠点まで ${d}m（走って約${secs}秒）。${horde ? '拠点の柵も破られる。弾と回復を備えて戻れ' : '夜は感染体が速く、多くなる'}`, c: horde ? '#e0583e' : '#e0a33a', id: p.id, snd: 'alarm' });
     }
   }
@@ -958,6 +961,7 @@ export class HostSimulation {
       ...(this.survivors.length ? { survivors: this.survivors } : {}),
       ...(this.locks.size ? { locks: [...this.locks.keys()] } : {}),
       ...(this.winter() ? { winter: true } : {}),
+      ...(this.mods.size ? { mods: [...this.mods] } : {}),
       ...(this.winT > 0 ? { rescued: true } : {}),
       ...(this.acid.length ? { acid: this.acid.map((a) => ({ x: Math.round(a.x), y: Math.round(a.y), r: a.r, t: r1(a.t) })) } : {}),
       ...(this.spits.length ? { spits: this.spits.map((q) => ({ sx: Math.round(q.sx), sy: Math.round(q.sy), tx: Math.round(q.tx), ty: Math.round(q.ty), p: r2(1 - q.t / q.dur) })) } : {}),
@@ -1108,6 +1112,8 @@ export class HostSimulation {
         won,
         run: this.runMode,
         notes: this.notesRead,
+        mods: [...this.mods],
+        score: Math.round((this.day * 100 + this.players.reduce((a, q) => a + q.kills, 0) * 5 + (won ? 2000 : 0) + this.notesRead * 20) * modMult([...this.mods])),
         players: this.players.map((p) => ({
           id: p.id,
           name: p.name,
@@ -1141,8 +1147,8 @@ export class HostSimulation {
       this.powerUp();
       const finalNight = this.rescue.day > 0 && this.day + 1 >= this.rescue.day;
       // ボスの夜：10 日ごと・無線を直した晩・最後の夜。巨像が群れと一緒に来る
-      this.bossPending = finalNight || this.day % 10 === 0 || this.bossNightDay === this.day;
-      const bossBanner = this.bossPending && !finalNight && !isHordeDay(this.day);
+      this.bossPending = finalNight || this.day % (this.mods.has('bosses') ? 5 : 10) === 0 || this.bossNightDay === this.day;
+      const bossBanner = this.bossPending && !finalNight && !this.hordeDay(this.day);
       if (bossBanner) {
         this.hordeNight = true;
         this.hordeWaves = 2;
@@ -1155,7 +1161,7 @@ export class HostSimulation {
         this.hordeWaves = 5;
         this.hordeT = 0;
         this.events.push({ k: 'banner', t: `DAY ${this.day} - 最後の夜`, s: '夜明けに救助ヘリが来る。それまで拠点を守り抜け！', c: '#f0c040', snd: 'horde' });
-      } else if (isHordeDay(this.day)) {
+      } else if (this.hordeDay(this.day)) {
         // 大群の夜：拠点の柵も破られる。3回に分けて押し寄せる
         this.hordeNight = true;
         this.hordeWaves = 3;
@@ -1220,9 +1226,9 @@ export class HostSimulation {
       this.announceThreat();
       const sd = seasonDay(this.day);
       if (sd === 1 && this.day > 1) this.events.push({ k: 'banner', t: '春が来た', s: '雪が解けた。菜園がまた育ち、食べ物も見つかるようになる', c: '#c9e08a', snd: 'day' });
-      if (sd === WINTER_DAY - 3)
+      if (sd === this.winterStart() - 3)
         this.events.push({ k: 'feed', cat: 'danger', t: `あと 3 日で冬（DAY ${this.day + 3}〜）：菜園が育たず、食べ物が見つかりにくくなり、外は冷える。缶詰・保存食を備蓄し、コートと焚き火の用意を`, c: '#a8d0f0', snd: 'alarm' });
-      if (sd === WINTER_DAY)
+      if (sd === this.winterStart())
         this.events.push({ k: 'banner', t: '冬が来た', s: '雪が積もった。外は冷え、食べ物は乏しい。足跡を感染体に追われる', c: '#cfe6ff', snd: 'night' });
       this.newJobs(true);
       this.newSites(true);
@@ -2531,6 +2537,21 @@ export class HostSimulation {
   /** 救助を呼ぶ前の確認（もう一度 [F]） */
   private callConfirm = new Map<number, number>();
 
+  /** ルールの変化（新しいゲームの開始時に選ぶ） */
+  mods = new Set<ModId>();
+  setMods(ids: string[]): void {
+    this.mods = new Set(cleanMods(ids));
+    if (this.mods.has('glass')) for (const p of this.players) p.hp = p.maxHp = 70;
+    if (this.mods.size)
+      this.events.push({ k: 'feed', cat: 'info', t: `ルールの変化：${MODS.filter((d) => this.mods.has(d.id)).map((d) => d.name).join('・')}（点数 ×${modMult([...this.mods])}）`, c: '#e0a33a' });
+  }
+  private hordeDay(day: number): boolean {
+    return this.mods.has('horde') ? day % 2 === 0 : isHordeDay(day);
+  }
+  private winterStart(): number {
+    return this.mods.has('earlywinter') ? 11 : WINTER_DAY;
+  }
+
   /** 新しいゲームの遊び方を決める（ソロ・ホスト・ローカル協力の開始時） */
   setRunMode(m: RunMode): void {
     this.runMode = m;
@@ -3200,6 +3221,17 @@ export class HostSimulation {
       }
     }
     if (o.kind !== 'box' && o.kind !== 'bag') this.rareDrop(out, tier);
+    // ルールの変化：弾・食べ物が半分
+    if ((this.mods.has('lowammo') || this.mods.has('lowfood')) && o.kind !== 'box')
+      for (let i = 0; i < out.length; i++) {
+        const sl = out[i];
+        if (!sl) continue;
+        const cat = ITEMS[sl.id].cat;
+        if ((cat === 'ammo' && this.mods.has('lowammo')) || (cat === 'food' && this.mods.has('lowfood'))) {
+          sl.n = Math.floor(sl.n / 2) + (sl.n % 2 && Math.random() < 0.5 ? 1 : 0);
+          if (sl.n <= 0) out[i] = null;
+        }
+      }
     // 冬：食べ物はほとんど見つからない（7 割は空・残りも半分）。秋のうちに備蓄する
     if (this.winter() && o.kind !== 'box' && o.kind !== 'drop')
       for (let i = 0; i < out.length; i++) {
@@ -3613,7 +3645,7 @@ export class HostSimulation {
 
   // ======================== 冬 ========================
   winter(): boolean {
-    return seasonDay(this.day) >= WINTER_DAY;
+    return seasonDay(this.day) >= this.winterStart();
   }
   /** 雪の足跡：外を歩くと残る。うろついている感染体が新しい足跡を見つけると、たどって来る */
   private tracks: { x: number; y: number; t: number; id: number }[] = [];
@@ -4201,7 +4233,7 @@ export class HostSimulation {
   }
   /** 体力の倍率：段階ごとに少しずつ。30 日目でも 1 日目の 2 倍未満（弾を撃ち込むだけの作業にしない） */
   private hpMul(): number {
-    return [1, 1.2, 1.4, 1.6][this.threat()] * (1 + 0.02 * ((Math.max(1, this.day) - 1) % 10));
+    return [1, 1.2, 1.4, 1.6][this.threat()] * (1 + 0.02 * ((Math.max(1, this.day) - 1) % 10)) * (this.mods.has('tough') ? 1.4 : 1);
   }
   /** 出てくる種類：段階が上がるほど、危険な地区の顔ぶれに近づく */
   private boostTier(tier: number): number {
@@ -4312,6 +4344,7 @@ export class HostSimulation {
   }
 
   private spawnZombie(type: ZombieType, x: number, y: number, forceElite = false): SimZombie {
+    if (type === 'walker' && this.mods.has('runners') && Math.random() < 0.5) type = 'runner';
     // 汚染地帯の個体は少し手強い
     const loc = locationAt(this.world.locations, Math.floor(x / TILE), Math.floor(y / TILE));
     const elite = loc?.hot ? 1.3 : 1;
@@ -4620,7 +4653,7 @@ export class HostSimulation {
     if (z.type === 'spitter' && this.updateSpitter(z, dt, near)) return;
     if (z.trait) this.updateTrait(z, dt, near);
     if ((z.teleT ?? 0) > 0 && z.tele === 5) return;
-    let speed = (night ? st.nightSpeed : st.daySpeed) * z.speedMul * this.world.speedAt(Math.floor(z.x / TILE), Math.floor(z.y / TILE));
+    let speed = (night ? st.nightSpeed * (this.mods.has('dark') ? 1.15 : 1) : st.daySpeed) * z.speedMul * this.world.speedAt(Math.floor(z.x / TILE), Math.floor(z.y / TILE));
     let dx = 0;
     let dy = 0;
     let wantAttack: SimObj | null = null;

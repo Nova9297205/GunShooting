@@ -2338,3 +2338,54 @@ body > .note-card {
     transform: translateX(-50%) translateY(10px) rotate(-1deg);
   }
 }
+
+/* タイトル：ルールの変化 */
+.mods-row {
+  margin: 0 0 10px;
+}
+.mods-row .field-label b {
+  color: #e0a33a;
+  margin-left: 6px;
+}
+.mods-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+.mod-chip {
+  padding: 3px 7px;
+  font-size: 11px;
+  display: inline-flex;
+  gap: 4px;
+  align-items: baseline;
+}
+.mod-chip small {
+  opacity: 0.7;
+  font-size: 10px;
+}
+.mod-chip.on {
+  border-color: #e0583e;
+  background: rgba(224, 88, 62, 0.18);
+  color: #f6c8b8;
+}
+
+.mods-row summary {
+  cursor: pointer;
+  list-style: none;
+}
+.mods-row summary::-webkit-details-marker {
+  display: none;
+}
+.mods-row summary::before {
+  content: '▸ ';
+}
+.mods-row[open] summary::before {
+  content: '▾ ';
+}
+#mods-list {
+  display: block;
+  font-size: 10px;
+  color: #c9a88a;
+  margin-top: 2px;
+}

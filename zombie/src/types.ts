@@ -326,6 +326,8 @@ export interface ViewState {
   rescue?: RescueSnap;
   /** 冬（雪・足跡） */
   winter?: boolean;
+  /** ルールの変化 */
+  mods?: string[];
   /** 救助ヘリが着いた（結果画面へ移るまで） */
   rescued?: boolean;
   /** 救出を待つ生存者（ついてくる人） */
@@ -437,6 +439,9 @@ export interface GameResult {
   won?: boolean;
   /** 読んだ手記の数 */
   notes?: number;
+  /** ルールの変化と点数 */
+  mods?: string[];
+  score?: number;
   run?: RunMode;
   players: { id: number; name: string; kills: number; value: number; xp: number[] }[];
 }
