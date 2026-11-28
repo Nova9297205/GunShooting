@@ -2553,3 +2553,24 @@ body > .achv-toasts {
   color: #b8b29a;
   margin: 0 0 6px;
 }
+.factions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+}
+.factions .fac {
+  display: grid;
+  grid-template-columns: 64px 80px 1fr;
+  gap: 6px;
+  align-items: baseline;
+}
+.factions .up {
+  color: #9fd07f;
+}
+.factions .down {
+  color: #e07a60;
+}
+.factions small {
+  color: #b8b29a;
+}

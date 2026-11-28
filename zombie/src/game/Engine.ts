@@ -104,6 +104,7 @@ import { NOTES } from './notes';
 import { cleanMods, MODS, type ModId, modMult } from './mods';
 import { TUT_ALL, TUT_BUILD, TUT_CRAFT, TUT_DANGER, TUT_DRIVE, TUT_EVERY, TUT_HORDE, TUT_JOB, TUT_PART, TUT_REWARD, TUT_SEARCH, TUT_SLEEP, TUT_STEPS, TUT_UPGRADE, TUT2_ALL, TUT2_REWARD, TUT2_STEPS } from './tutorial';
 import { ACHVS, emptyRun, type RunStats } from './achievements';
+import { clampRep, type Rep, raidChance, START_REP, tribute } from './factions';
 import { buyLot, buyPrice, sellPrice, TRADE_ID, traderDay, traderStock } from './trade';
 import { BUILD_ID_START, type DistrictKind, districtAt, directionName, EDGE_BAND, edgeDistance, generateWorld, type Location, locationAt, objIsSolid, tierAtDistance, TileWorld } from './world';
 
@@ -744,7 +745,7 @@ export class HostSimulation {
 
   /** 追加の保存項目（拡張用） */
   protected saveExtra(): Record<string, unknown> {
-    return { trader: this.trader, tstock: this.trader ? this.contents.get(TRADE_ID) : undefined, ach: { run: this.run, got: [...this.achGot], codex: [...this.codexGot] }, titansKilled: this.titansKilled, weekly: this.weekly, mods: [...this.mods], locks: [...this.locks.entries()].map(([k, v]) => [k, v.levers]), survivors: this.survivors, notesRead: this.notesRead, runMode: this.runMode, rescue: this.rescue, rsites: this.rsites, sites: this.sites, siteSeq: this.siteSeq, jobs: this.jobs, jobSeq: this.jobSeq, radioDone: this.radioDone, vehicles: this.vehicles.map((v) => ({ ...v, seats: [-1, -1, -1], inp: null, spd: 0 })), vehSeq: this.vehSeq };
+    return { rep: this.rep, raid: this.raid, trader: this.trader, tstock: this.trader ? this.contents.get(TRADE_ID) : undefined, ach: { run: this.run, got: [...this.achGot], codex: [...this.codexGot] }, titansKilled: this.titansKilled, weekly: this.weekly, mods: [...this.mods], locks: [...this.locks.entries()].map(([k, v]) => [k, v.levers]), survivors: this.survivors, notesRead: this.notesRead, runMode: this.runMode, rescue: this.rescue, rsites: this.rsites, sites: this.sites, siteSeq: this.siteSeq, jobs: this.jobs, jobSeq: this.jobSeq, radioDone: this.radioDone, vehicles: this.vehicles.map((v) => ({ ...v, seats: [-1, -1, -1], inp: null, spd: 0 })), vehSeq: this.vehSeq };
   }
 
   /** セーブから再開：同じシードで世界を作り直し、変化と状態を戻す。ロビーの各スロットに保存された人を割り当てる */
@@ -769,6 +770,9 @@ export class HostSimulation {
     sim.mods = new Set(cleanMods((data.extra as { mods?: unknown } | undefined)?.mods));
     sim.weekly = (data.extra as { weekly?: string } | undefined)?.weekly ?? '';
     sim.titansKilled = (data.extra as { titansKilled?: number } | undefined)?.titansKilled ?? 0;
+    const fx = data.extra as { rep?: Rep; raid?: { stage: 'demand' | 'coming'; amount: number; t: number } | null } | undefined;
+    if (fx?.rep) sim.rep = { ...START_REP, ...fx.rep };
+    if (fx?.raid?.stage === 'demand') sim.raid = fx.raid;
     const tx = data.extra as { trader?: { x: number; y: number } | null; tstock?: (Slot | null)[] } | undefined;
     if (tx?.trader && tx.tstock) {
       sim.trader = tx.trader;
@@ -995,6 +999,8 @@ export class HostSimulation {
       jobs: this.jobs,
       sites: [...this.sites, ...this.rsites].map((x) => ({ id: x.id, kind: x.kind, name: x.name, tx: x.tx, ty: x.ty, crate: x.crate, ...(x.done ? { done: true } : {}) })),
       rescue: this.rescueSnap(),
+      rep: this.rep,
+      ...(this.raid ? { raid: { stage: this.raid.stage, amount: this.raid.amount, t: Math.round(this.raid.t) } } : {}),
       ...(this.trader ? { trader: { x: Math.round(this.trader.x), y: Math.round(this.trader.y) } } : {}),
       ...(this.npcs.length ? { npcs: this.npcs.map((n) => ({ id: n.id, x: Math.round(n.x), y: Math.round(n.y), a: r2(n.a), hp: Math.round(n.hp), role: n.role, follow: n.follow })) } : {}),
       ...(this.survivors.length ? { survivors: this.survivors } : {}),
@@ -1071,6 +1077,7 @@ export class HostSimulation {
         alert: z.state === 'chase' ? 2 : z.state === 'investigate' || z.state === 'search' ? 1 : 0,
         atk: z.atk,
         ...(z.elite ? { elite: true } : {}),
+        ...(z.rd ? { rd: true } : {}),
         ...(z.tele ? { tele: z.tele } : {}),
         ...(z.trait ? { trait: z.trait } : {}),
       })),
@@ -1106,6 +1113,7 @@ export class HostSimulation {
     if (this.lit.length || this.alarms.length) this.updatePower(dt);
     this.updateSites(dt);
     if (this.trader && this.minute() >= 18 * 60) this.traderLeave();
+    this.updateRaid(dt);
     if ((this.achT -= dt) <= 0) {
       this.achT = 1;
       this.achTick();
@@ -1269,7 +1277,8 @@ export class HostSimulation {
       this.hordeReward = false;
       this.powerDown();
       if (this.trader) this.traderLeave();
-      if (traderDay(this.day)) this.traderArrive();
+      if (traderDay(this.day, this.rep.m)) this.traderArrive();
+      this.factionMorning();
       // 救助の朝：生き残っていればクリア（少し間をおいて結果へ）
       if (this.rescue.day > 0 && this.day >= this.rescue.day) {
         this.winT = 7;
@@ -2689,14 +2698,156 @@ export class HostSimulation {
   trader: { x: number; y: number } | null = null;
   private traderArrive(): void {
     this.trader = { x: (CAMPFIRE_TILE.x - 4 + 0.5) * TILE, y: (CAMPFIRE_TILE.y + 1.5) * TILE };
-    this.contents.set(TRADE_ID, traderStock(this.day));
+    this.contents.set(TRADE_ID, traderStock(this.day, Math.random, this.rep.m));
+    this.tradeGain = 0;
     this.events.push({ k: 'feed', cat: 'loot', t: '商人の一団が拠点に来た（夕方 18 時まで）— 貴重品・余った物を 💰 に替えて、弾や珍しい物と交換できる', c: '#e0c060', snd: 'alarm' });
   }
   private traderLeave(): void {
     this.trader = null;
     this.contents.delete(TRADE_ID);
     for (const p of this.players) if (p.viewing === TRADE_ID) p.viewing = 0;
-    this.events.push({ k: 'feed', cat: 'info', t: '商人の一団は去った（次は 3 日後）', c: '#aab4c8' });
+    this.events.push({ k: 'feed', cat: 'info', t: `商人の一団は去った（次は ${this.rep.m >= 70 ? 2 : 3} 日後）`, c: '#aab4c8' });
+  }
+  /** 勢力との関係（商人 m・略奪者 r・軍の残党 a） */
+  rep: Rep = { ...START_REP };
+  private tradeGain = 0;
+  /** 略奪者の襲撃：予告（払えば止まる）→ 15 時に来る → 拠点のそばに居座ると倉庫から奪う */
+  raid: { stage: 'demand' | 'coming'; amount: number; t: number } | null = null;
+  repAdd(k: keyof Rep, d: number, why?: string): void {
+    const before = this.rep[k];
+    this.rep[k] = clampRep(before + d);
+    if (why && this.rep[k] !== before) {
+      const name = k === 'm' ? '商人' : k === 'r' ? '略奪者' : '軍の残党';
+      this.events.push({ k: 'feed', cat: 'info', t: `${why} — ${name}との関係 ${d > 0 ? '+' : ''}${this.rep[k] - before}（${this.rep[k]}）`, c: d > 0 ? '#9fd07f' : '#e0a060' });
+    }
+  }
+  /** 取引ごとに商人との関係が上がる（1 回の訪問で +8 まで） */
+  private tradeRep(): void {
+    if (this.tradeGain >= 8) return;
+    this.tradeGain++;
+    this.repAdd('m', 1);
+  }
+  /** 毎朝：略奪者の予告・贈り物、軍の物資投下 */
+  private factionMorning(): void {
+    if (this.raid) this.endRaid(false);
+    if (!this.raid && Math.random() < raidChance(this.rep.r, this.day)) {
+      this.raid = { stage: 'demand', amount: tribute(this.day), t: 0 };
+      this.events.push({ k: 'feed', cat: 'danger', t: `略奪者から無線：「15 時までに 💰${this.raid.amount} を無線で払え。払わなければ拠点の物資をいただく」— 払うか、迎え撃つか`, c: '#e0583e', snd: 'alarm' });
+    }
+    const box = [...this.world.objects.values()].find((o) => o.kind === 'box');
+    if (this.rep.r >= 30 && Math.random() < 0.35 && box) {
+      const c = this.contents.get(box.id);
+      if (c) {
+        addItem(c, Math.random() < 0.5 ? 'ammo9' : 'shells', 20);
+        addItem(c, 'scrap', 6);
+        this.events.push({ k: 'feed', cat: 'loot', t: '略奪者が拠点の収納箱に「挨拶」の品を置いていった', c: '#e0c060' });
+      }
+    }
+    const every = this.rep.a >= 60 ? 2 : this.rep.a >= 30 ? 4 : 0;
+    if (every && this.day % every === 0) this.militaryDrop(this.rep.a >= 60);
+  }
+  /** 軍の支援：拠点の中に物資を投下 */
+  militaryDrop(big: boolean): void {
+    for (let t = 0; t < 40; t++) {
+      const tx = CAMPFIRE_TILE.x - 3 + Math.floor(Math.random() * 7);
+      const ty = CAMPFIRE_TILE.y - 4 + Math.floor(Math.random() * 6);
+      if (this.world.solid(tx, ty) || this.world.objAt(tx, ty)) continue;
+      const o: SimObj = { id: this.nextObjId++, kind: 'drop', tx, ty, hp: 1, maxHp: 1, ready: 1, regrowT: 0 };
+      this.world.setObj(o);
+      this.changed.add(o.id);
+      const c = emptyBag(8);
+      addItem(c, 'ammo9', 30);
+      addItem(c, 'ammo762', 20);
+      addItem(c, 'medkit', 1);
+      addItem(c, 'mre', 2);
+      if (big) {
+        addItem(c, Math.random() < 0.5 ? 'ammo762ap' : 'ammo9ap', 15);
+        addItem(c, 'upkit', 1);
+        addItem(c, 'stim', 1);
+      }
+      this.contents.set(o.id, c);
+      this.events.push({ k: 'banner', t: '軍の物資投下', s: `軍の残党が拠点に${big ? 'たっぷりの' : ''}補給を落としていった（信頼 ${this.rep.a}）`, c: '#9fc48a', snd: 'clear' });
+      return;
+    }
+  }
+  /** 略奪者に払う（無線） */
+  private payTribute(p: SimPlayer): boolean {
+    if (this.raid?.stage !== 'demand') return false;
+    const have = this.players.reduce((a, q) => a + (q.coin ?? 0), 0);
+    if ((p.coin ?? 0) < this.raid.amount) {
+      this.pop(p, `略奪者への支払い：💰${this.raid.amount} 必要（所持 ${p.coin ?? 0}${have > (p.coin ?? 0) ? '・仲間に払ってもらうこともできる' : ''}）— 払わないなら迎え撃て`, '#e0a060', 'error');
+      return false;
+    }
+    p.coin = (p.coin ?? 0) - this.raid.amount;
+    this.raid = null;
+    this.repAdd('r', 15, `${p.name} が略奪者に支払った — 今日の襲撃はない`);
+    return true;
+  }
+  private startRaid(): void {
+    if (!this.raid) return;
+    this.raid.stage = 'coming';
+    this.raid.t = 0;
+    const cx = (CAMPFIRE_TILE.x + 0.5) * TILE;
+    const cy = (CAMPFIRE_TILE.y + 0.5) * TILE;
+    const n = Math.min(7, 3 + Math.floor(this.day / 5));
+    const a0 = Math.random() * Math.PI * 2;
+    let made = 0;
+    for (let t = 0; t < 80 && made < n; t++) {
+      const a = a0 + (Math.random() - 0.5) * 0.8;
+      const d = 750 + Math.random() * 250;
+      const x = cx + Math.cos(a) * d;
+      const y = cy + Math.sin(a) * d;
+      if (this.world.solid(Math.floor(x / TILE), Math.floor(y / TILE)) || inBase(x, y)) continue;
+      const z = this.spawnZombie('soldier', x, y);
+      z.rd = true;
+      z.keep = true;
+      z.hp = z.maxHp = z.maxHp * 1.2;
+      z.state = 'chase';
+      z.stateT = 999;
+      z.targetX = cx;
+      z.targetY = cy;
+      made++;
+    }
+    this.flowTimer = 0;
+    this.events.push({ k: 'banner', t: '略奪者の襲撃', s: `${made} 人が拠点に向かってくる — 拠点のそばに居座られると、共有倉庫から物資を奪われる`, c: '#e0583e', snd: 'horde' });
+  }
+  /** 襲撃の終わり：stolen＝奪われた */
+  private endRaid(stolen: boolean): void {
+    for (const z of this.zombies) if (z.rd) z.dead = true;
+    if (this.raid?.stage === 'coming' && !stolen) this.events.push({ k: 'feed', cat: 'up', t: '略奪者を追い払った', c: '#9fd07f', snd: 'clear' });
+    this.raid = null;
+  }
+  private updateRaid(dt: number): void {
+    const r = this.raid;
+    if (!r) return;
+    if (r.stage === 'demand') {
+      if (this.phase === 'day' && this.minute() >= 15 * 60) this.startRaid();
+      return;
+    }
+    const left = this.zombies.filter((z) => z.rd && !z.dead);
+    if (!left.length) return this.endRaid(false);
+    if (this.minute() >= 22 * 60 || this.phase === 'night' && this.minute() < 12 * 60) return this.endRaid(false);
+    // 誰か 1 人でも拠点のすぐそばにいると、時間がたつと奪われる
+    const cx = (BASE_TX + 0.5) * TILE;
+    const cy = (BASE_TY + 0.5) * TILE;
+    // 拠点に誰もいなければ、居座られたものとして時間が進む（留守中の襲撃）
+    const home = this.players.some((q) => q.status === 'alive' && Math.hypot(q.x - cx, q.y - cy) < 1500);
+    if (!home || left.some((z) => Math.hypot(z.x - cx, z.y - cy) < 560)) r.t += home ? dt : dt * 0.5;
+    if (r.t >= 20) {
+      const got: string[] = [];
+      const st = this.storage.shared;
+      for (let k = 0; k < 4; k++) {
+        // 救助無線の部品は持っていかない（進行不能にしない）
+        const idx = st.map((x, i) => (x && !x.id.startsWith('rpart') ? i : -1)).filter((i) => i >= 0);
+        if (!idx.length) break;
+        const i = idx[Math.floor(Math.random() * idx.length)];
+        got.push(`${ITEMS[st[i]!.id].name}×${st[i]!.n}`);
+        st[i] = null;
+      }
+      this.events.push({ k: 'banner', t: '物資を奪われた', s: got.length ? `略奪者が共有倉庫から ${got.join('・')} を持ち去った` : '共有倉庫は空だった。略奪者は舌打ちして去った', c: '#e0583e', snd: 'alarm' });
+      this.repAdd('r', 5);
+      this.endRaid(true);
+    }
   }
   /** 商人と売り買い：put＝売る、take＝買う */
   private tradeOp(p: SimPlayer, cmd: string, i: number): void {
@@ -2705,8 +2856,11 @@ export class HostSimulation {
     if (cmd === 'put') {
       const s = p.bag[i];
       if (!s) return;
-      const v = sellPrice(s.id);
+      const v = sellPrice(s.id, this.rep.m);
       if (v <= 0) return this.pop(p, `${ITEMS[s.id].name}は買い取ってもらえない`, '#c87a6a', 'error');
+      // 軍の機密書類を商人に売ると、軍の残党の信頼を失う
+      if (s.id === 'intel') this.repAdd('a', -8 * s.n, `${p.name} が機密書類を商人に売った`);
+      this.tradeRep();
       const total = v * s.n;
       p.bag[i] = null;
       p.coin = (p.coin ?? 0) + total;
@@ -2715,12 +2869,13 @@ export class HostSimulation {
     } else if (cmd === 'take') {
       const s = c[i];
       if (!s) return;
-      const lot = buyLot(s);
+      const lot = buyLot(s, this.rep.m);
       if ((p.coin ?? 0) < lot.price) return this.pop(p, `💰 が足りない（${lot.price} 必要・所持 ${p.coin ?? 0}）`, '#c87a6a', 'error');
       const left = addItem(p.bag, s.id, lot.n, s.w);
       if (left === lot.n) return this.pop(p, this.fullMsg(p), '#c87a6a');
       const got = lot.n - left;
-      const price = buyPrice(s) * got;
+      const price = buyPrice(s, this.rep.m) * got;
+      this.tradeRep();
       p.coin = (p.coin ?? 0) - price;
       s.n -= got;
       if (s.n <= 0) c[i] = null;
@@ -3065,6 +3220,14 @@ export class HostSimulation {
 
   /** 無線で報告：回収の依頼の品を（バックパック → 共有倉庫の順に）渡す */
   private useRadio(p: SimPlayer): void {
+    if (this.payTribute(p)) return;
+    // 軍の機密書類を無線で軍の残党に渡す（信頼が上がる）
+    const intel = countItem(p.bag, 'intel');
+    if (intel > 0) {
+      this.payCost(p, { intel });
+      this.repAdd('a', 15 * intel, `${p.name} が機密書類 ${intel} 枚を軍の残党に渡した`);
+      return;
+    }
     let reported = 0;
     for (const j of this.jobs) {
       if (j.done || j.kind !== 'fetch' || !j.item || !j.need) continue;
@@ -3083,6 +3246,7 @@ export class HostSimulation {
 
   private completeJob(j: Job, by: SimPlayer): void {
     j.done = true;
+    this.repAdd('a', 5);
     this.tutMark(by, TUT_JOB);
     const lvBefore = radioLevel(this.radioDone);
     this.radioDone++;
@@ -5214,7 +5378,14 @@ export class HostSimulation {
       }
     }
     const killer = this.players.find((p) => p.id === owner);
-    this.codex('enemy', z.type);
+    if (z.rd) {
+      this.repAdd('r', -2);
+      if (Math.random() < 0.5) {
+        const bag = this.groundBag(z.x, z.y);
+        const c = bag && this.contents.get(bag.id);
+        if (c) addItem(c, Math.random() < 0.5 ? 'valuables' : Math.random() < 0.5 ? 'ammo9' : 'ammo762', Math.random() < 0.5 ? 1 : 12);
+      }
+    } else this.codex('enemy', z.type);
     if (z.elite && z.trait) {
       this.codex('enemy', `tr-${z.trait}`);
       this.run.elites++;

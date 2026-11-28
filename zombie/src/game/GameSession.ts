@@ -621,6 +621,8 @@ export class GameSession {
       rescue: L.rescue,
       npcs: L.npcs,
       trader: L.trader,
+      rep: L.rep,
+      raid: L.raid,
       survivors: L.survivors,
       locks: L.locks,
       horde: L.horde,
@@ -1020,6 +1022,7 @@ export class GameSession {
       me,
       cont: me.viewing && view.cont[me.viewing] ? { id: me.viewing, name: me.viewing === TRADE_ID ? '商人の一団' : me.viewing >= VEHICLE.trunkBase ? '車のトランク' : (CONTAINER_NAMES[ob?.kind ?? 'bag'] ?? '入れ物'), slots: view.cont[me.viewing] } : null,
       trade: me.viewing === TRADE_ID,
+      rep: view.rep,
       storage: view.storage ?? this.storage,
       coop: view.players.length > 1,
       allies: view.players.filter((p) => p.id !== me.id && p.status === 'alive' && Math.hypot(p.x - me.x, p.y - me.y) < GIVE_RANGE).map((p) => ({ id: p.id, name: p.name })),
@@ -1316,6 +1319,8 @@ export class GameSession {
         else if (ob.kind === 'gen') h = ob.hp < ob.maxHp * 0.6 ? `[F] 修理（鉄くず1） ${Math.round((ob.hp / ob.maxHp) * 100)}%` : `[F] 発電機に給油（燃料 → ${ob.ready}/3 晩分）`;
         else if (ob.kind === 'lever') h = '[F] レバーを引く（離れたもう 1 つのレバーと 3 秒以内に — 仲間と同時に）';
         else if ((this.prevView?.locks ?? []).includes(ob.id)) h = '[F] シャッター：仲間と 2 つのレバーを同時に引く／ひとりなら工具セット（20 秒）かバール（8 秒・大きな音）で鍵を壊す';
+        else if (ob.kind === 'radio' && this.prevView?.raid?.stage === 'demand') h = `[F] 略奪者に 💰${this.prevView.raid.amount} を払う（所持 💰${me.coin ?? 0}）— 払えば今日の襲撃はない`;
+        else if (ob.kind === 'radio' && countItem(me.bag, 'intel') > 0) h = '[F] 軍の機密書類を軍の残党に渡す（信頼 +15／枚）';
         else if (ob.kind === 'radio') {
           const ready = (this.prevView?.jobs ?? []).some((j) => !j.done && j.kind === 'fetch' && (j.have ?? 0) >= (j.need ?? 1));
           h = ready ? '[F] 無線で依頼の品を報告する' : '[F] 無線：今日の依頼を確認';

@@ -2037,6 +2037,22 @@ export class Renderer {
         }
         ctx.restore();
       }
+      // 略奪者：赤い輪と名札
+      if (z.rd) {
+        ctx.strokeStyle = 'rgba(224,88,62,0.85)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(z.x, z.y, r + 5, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.font = 'bold 10px "Noto Sans JP", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = 'rgba(0,0,0,0.8)';
+        ctx.strokeText('略奪者', z.x, z.y + r + 12);
+        ctx.fillStyle = '#ff8a6a';
+        ctx.fillText('略奪者', z.x, z.y + r + 12);
+      }
       // 精鋭：紫の光の輪と名札
       if (z.elite) {
         const pulse = 0.55 + Math.sin(this.time * 5 + z.id) * 0.25;

@@ -217,6 +217,8 @@ export interface ZombieSnap {
   atk: number;
   /** 精鋭（手強く、良い戦利品を落とす） */
   elite?: boolean;
+  /** 略奪者（人間） */
+  rd?: boolean;
   /** 精鋭の特性：突進・再生・分裂・重装 */
   trait?: 'dash' | 'regen' | 'split' | 'armor';
   /** 予備動作（1 = 巨像の突進・2 = 巨像の地鳴り・3 = 這う者の噛みつき・4 = 酸を吐く者の構え） */
@@ -342,6 +344,10 @@ export interface ViewState {
   npcs?: { id: number; x: number; y: number; a: number; hp: number; role: string; follow: number }[];
   /** 交易：拠点に来ている商人 */
   trader?: { x: number; y: number };
+  /** 勢力との関係 */
+  rep?: { m: number; r: number; a: number };
+  /** 略奪者の襲撃（予告／来ている） */
+  raid?: { stage: 'demand' | 'coming'; amount: number; t: number };
   /** 二人でレバーを引くまで閉じている箱（ID） */
   locks?: number[];
   /** 拠点にいる生存者の役割 */

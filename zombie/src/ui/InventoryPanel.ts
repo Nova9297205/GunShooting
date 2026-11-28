@@ -6,6 +6,7 @@
 //   ・右クリック → 使う・装備   ・Shift+クリック → 足元に捨てる
 //   マスにカーソルを合わせると右端の詳細欄に種類・効果・数値が出る
 // ============================================================
+import { FACTION_NAME, repEffect, repLabel } from '../game/factions';
 import { buyLot, buyPrice, sellPrice } from '../game/trade';
 import { MELEE_STATS, type MeleeId } from '../game/constants';
 import { AFFIX_NAMES, ATTACHMENTS, QUALITY, weaponLabel, capacityOf, effectiveStats, ITEMS, type ItemCat, type ItemId, isWeapon, loadKg, slotKg, WEAPON_STATS, type WeaponId } from '../game/items';
@@ -55,6 +56,8 @@ export interface InvContext {
   cont: { id: number; name: string; slots: (Slot | null)[] } | null;
   /** 商人と取引中（入れる＝売る・取る＝買う） */
   trade?: boolean;
+  /** 勢力との関係 */
+  rep?: { m: number; r: number; a: number };
   storage: StorageState | null;
   /** 近くにいる仲間（直接手渡しできる） */
   allies: { id: number; name: string }[];
@@ -220,7 +223,8 @@ export class InventoryPanel {
     const q = s.w?.q ?? 0;
     const qs = q > 0 ? ` style="--q:${QUALITY[q].color}" data-q="${q}"` : '';
     const tr = this.ctx?.trade && (act === 'cont' || act === 'bag');
-    const price = tr ? (act === 'cont' ? buyLot(s).price : sellPrice(s.id) * s.n) : 0;
+    const rm = this.ctx?.rep?.m ?? 0;
+    const price = tr ? (act === 'cont' ? buyLot(s, rm).price : sellPrice(s.id, rm) * s.n) : 0;
     const tag = tr ? `<span class="price ${act === 'cont' ? 'buy' : 'sell'}">${price > 0 ? `💰${price}` : '×'}</span>` : '';
     return `<div class="islot c-${d.cat} r${d.rarity}${q > 0 ? ' qual' : ''}${extra}" data-act="${act}" data-i="${i}"${sk}${qs}><span class="ic">${ICON[d.cat]}</span><span class="nm">${q > 0 ? `<b style="color:${QUALITY[q].color}">${QUALITY[q].name}</b> ` : ''}${d.name}</span>${sub}${badge}${mods ? `<span class="mod">+${mods}</span>` : ''}${tag}</div>`;
   }
@@ -260,9 +264,10 @@ export class InventoryPanel {
     } else rows = [['所持数', `${s.n} / ${d.stack}`, '']];
     rows.push(['価値', `${d.value * s.n}`, '']);
     if (this.ctx?.trade) {
-      const sp = sellPrice(s.id);
-      const lot = buyLot(s);
-      rows.push(['売値', sp > 0 ? `💰${sp} / 個` : '買い取らない', sp > 0 ? 'up' : 'down'], ['買値', `💰${buyPrice(s)} / 個${lot.n > 1 ? `（${lot.n} 個ずつ）` : ''}`, '']);
+      const rm = this.ctx.rep?.m ?? 0;
+      const sp = sellPrice(s.id, rm);
+      const lot = buyLot(s, rm);
+      rows.push(['売値', sp > 0 ? `💰${sp} / 個` : '買い取らない', sp > 0 ? 'up' : 'down'], ['買値', `💰${buyPrice(s, rm)} / 個${lot.n > 1 ? `（${lot.n} 個ずつ）` : ''}`, '']);
     }
     this.detail.innerHTML = `<div class="d-name"${s.w?.q ? ` style="color:${QUALITY[s.w.q].color}"` : ''}>${s.w ? weaponLabel(s) : d.name}${s.n > 1 ? ` <small>×${s.n}</small>` : ''}</div>
       <div class="d-chips">${chips.join('')}</div>
@@ -290,7 +295,7 @@ export class InventoryPanel {
     if (!this.open) return;
     const st = this.storageBox(c);
     if (this.giveTo >= 0 && !c.allies.some((a) => a.id === this.giveTo)) this.giveTo = -1;
-    const key = JSON.stringify([c.trade, c.me.coin, c.me.xp, c.me.bag, c.me.prim, c.me.sec, c.me.pack, c.me.mel, c.cont, st, this.tab, c.allies, this.giveTo]);
+    const key = JSON.stringify([c.trade, c.rep, c.me.coin, c.me.xp, c.me.bag, c.me.prim, c.me.sec, c.me.pack, c.me.mel, c.cont, st, this.tab, c.allies, this.giveTo]);
     if (key === this.lastKey) return;
     this.lastKey = key;
 
@@ -311,6 +316,7 @@ export class InventoryPanel {
     if (c.cont && c.trade) {
       right = `<div class="inv-col inv-side box trade">
         <div class="sec-head">商人の一団<small class="right">所持 💰${c.me.coin ?? 0}</small></div>
+        <p class="trade-help">商人との関係 ${c.rep?.m ?? 0}（${repLabel(c.rep?.m ?? 0)}）：${repEffect('m', c.rep?.m ?? 0)}</p>
         <p class="trade-help">商人の品を選ぶと買う（弾は 10 発ずつ） ・ バッグの物を選ぶと売る（貴重品・機密書類・巨像の心臓は高く売れる）</p>
         <div class="igrid g4">${c.cont.slots.map((s, i) => this.cell(s, 'cont', i)).join('')}</div>
       </div>`;
@@ -361,6 +367,7 @@ export class InventoryPanel {
           <div class="sec-head">スキル<small class="right">保存・引き継ぎ</small></div>
           <div class="skills">${skills}</div>
         </div>
+        ${c.rep ? `<div class="box"><div class="sec-head">勢力との関係<small class="right">所持 💰${c.me.coin ?? 0}</small></div><div class="factions">${(['m', 'r', 'a'] as const).map((k) => `<div class="fac"><b>${FACTION_NAME[k]}</b><span class="${c.rep![k] >= 30 ? 'up' : c.rep![k] <= -30 ? 'down' : ''}">${c.rep![k] > 0 ? '+' : ''}${c.rep![k]} ${repLabel(c.rep![k])}</span><small>${repEffect(k, c.rep![k])}</small></div>`).join('')}</div></div>` : ''}
       </div>${right}`;
     // 詳細欄：見ていたものがまだあれば更新、なければ案内
     const [act, i, slot] = this.hoverKey.split(':');
