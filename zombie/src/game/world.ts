@@ -150,7 +150,24 @@ export interface Building {
   roof: number;
 }
 
+/** 世界の変化：火事・停電・洪水・感染体の縄張り（円の範囲・タイル単位） */
+export interface WZone {
+  id: number;
+  kind: 'fire' | 'burnt' | 'blackout' | 'flood' | 'nest';
+  x: number;
+  y: number;
+  r: number;
+  /** 起きてからの日数 */
+  age: number;
+  /** 縄張りの中で倒した数（12 で縮む） */
+  kills?: number;
+}
+export const zoneAt = (zones: WZone[], tx: number, ty: number, kind?: WZone['kind']): WZone | undefined =>
+  zones.find((z) => (!kind || z.kind === kind) && (tx - z.x) * (tx - z.x) + (ty - z.y) * (ty - z.y) <= z.r * z.r);
+
 export class TileWorld<T extends ObjSnap = ObjSnap> {
+  /** 世界の変化（ホストが決めて、ゲストにも送る） */
+  zones: WZone[] = [];
   terrain: Uint8Array;
   locations: Location[] = [];
   buildings: Building[] = [];
@@ -210,7 +227,10 @@ export class TileWorld<T extends ObjSnap = ObjSnap> {
     if (!this.inBounds(tx, ty)) return 1;
     if (this.terrain[ty * MAP_W + tx] === T_SHALLOW) return SHALLOW_SPEED;
     const o = this.objAt(tx, ty);
-    return o && o.kind === 'barbed' ? 0.45 : 1;
+    if (o && o.kind === 'barbed') return 0.45;
+    // 洪水：水に浸かった所は歩きにくい
+    if (this.zones.length && zoneAt(this.zones, tx, ty, 'flood')) return 0.6;
+    return 1;
   }
 
   /** 2点の間に水（泳げない川・池）がないか。まっすぐ歩いて行けるかの判定に使う */

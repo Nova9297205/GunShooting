@@ -415,6 +415,7 @@ export class GameSession {
 
     this.snaps.push({ snap: s, fired: false });
     this.latest = s;
+    if (!this.sim) this.world.zones = s.wz ?? [];
     const rt = this.renderTime(now);
     while (this.snaps.length > 2 && this.snaps[1].snap.time < rt - 0.5) {
       const old = this.snaps.shift()!;
@@ -621,6 +622,7 @@ export class GameSession {
       rescue: L.rescue,
       npcs: L.npcs,
       trader: L.trader,
+      wz: L.wz,
       rep: L.rep,
       raid: L.raid,
       survivors: L.survivors,

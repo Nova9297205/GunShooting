@@ -142,6 +142,14 @@ export function formatClock(m: number): string {
 const TRAIT_NAME = { dash: '突進', regen: '再生', split: '分裂', armor: '重装' } as const;
 const NPC_ROLE: Record<string, string> = { cook: '料理人', gunsmith: '銃職人', nurse: '看護師', scav: '回収屋' };
 
+const ZONE_STYLE: Record<string, { name: string; fill: string; line: string; ground: string }> = {
+  fire: { name: '火事', fill: 'rgba(224,128,58,0.35)', line: '#ff9a3a', ground: 'rgba(200,70,20,0.35)' },
+  burnt: { name: '焼け跡', fill: 'rgba(40,36,32,0.45)', line: '#8a8078', ground: 'rgba(20,18,16,0.45)' },
+  blackout: { name: '停電', fill: 'rgba(30,30,50,0.35)', line: '#aab4c8', ground: 'rgba(5,5,15,0.35)' },
+  flood: { name: '洪水', fill: 'rgba(80,140,220,0.35)', line: '#6fb0f0', ground: 'rgba(60,110,170,0.4)' },
+  nest: { name: '縄張り', fill: 'rgba(160,90,200,0.25)', line: '#c08af0', ground: 'rgba(90,40,110,0.25)' },
+};
+
 export class Renderer {
   art: ArtSet = new VectorArt();
   private ctx: CanvasRenderingContext2D;
@@ -731,6 +739,7 @@ export class Renderer {
     this.padUI = !!o.pad;
     this.glyphs = o.pad ? (o.glyphs ?? null) : null;
     this.vehLights = (view.vehicles ?? []).filter((v) => v.seats[0] >= 0 && !v.broken).map((v) => ({ x: v.x + Math.cos(v.a) * 90, y: v.y + Math.sin(v.a) * 90 }));
+    this.drawZonesWorld(view, vx0, vy0, vx1, vy1);
     for (const v of view.vehicles ?? []) if (v.x > vx0 - 60 && v.y > vy0 - 60 && v.x < vx1 + 60 && v.y < vy1 + 60) this.drawVehicle(v, view);
     for (const p of view.players) if (p.veh === undefined) this.drawPlayerMarker(p, p.id === o.localId);
     for (const p of view.players) if (p.veh === undefined) this.art.drawPlayer(ctx, p, PLAYER_COLORS[p.id] ?? '#fff', this.getPAnim(p.id), this.time);
@@ -3475,6 +3484,67 @@ export class Renderer {
   }
 
   /** ミニマップ：自分の周り（約 96×72 マス）だけを追従表示。地図の外は霞 */
+  /** 世界の変化を地図に描く（円と、世界地図では名前） */
+  private drawZonesMap(view: ViewState, X: (t: number) => number, Y: (t: number) => number, s: number, labels: boolean): void {
+    const { ctx } = this;
+    for (const q of view.wz ?? []) {
+      const c = ZONE_STYLE[q.kind];
+      ctx.fillStyle = c.fill;
+      ctx.strokeStyle = c.line;
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash(q.kind === 'nest' || q.kind === 'blackout' ? [4, 3] : []);
+      ctx.beginPath();
+      ctx.arc(X(q.x + 0.5), Y(q.y + 0.5), Math.max(3, q.r * s), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.setLineDash([]);
+      if (labels) {
+        ctx.font = `bold 10px ${UI}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = 'rgba(0,0,0,0.8)';
+        ctx.strokeText(c.name, X(q.x + 0.5), Y(q.y + 0.5));
+        ctx.fillStyle = c.line;
+        ctx.fillText(c.name, X(q.x + 0.5), Y(q.y + 0.5));
+      }
+    }
+  }
+
+  /** 世界の変化を地面に描く（火事の炎・洪水の水・停電・縄張り） */
+  private drawZonesWorld(view: ViewState, vx0: number, vy0: number, vx1: number, vy1: number): void {
+    const { ctx } = this;
+    for (const q of view.wz ?? []) {
+      const cx = (q.x + 0.5) * TILE;
+      const cy = (q.y + 0.5) * TILE;
+      const R = q.r * TILE;
+      if (cx + R < vx0 || cy + R < vy0 || cx - R > vx1 || cy - R > vy1) continue;
+      const c = ZONE_STYLE[q.kind];
+      ctx.save();
+      ctx.globalAlpha = q.kind === 'fire' ? 0.55 + Math.sin(this.time * 7 + q.id) * 0.08 : q.kind === 'blackout' && view.phase !== 'night' ? 0.25 : 0.6;
+      ctx.fillStyle = c.ground;
+      ctx.beginPath();
+      ctx.arc(cx, cy, R, 0, Math.PI * 2);
+      ctx.fill();
+      if (q.kind === 'fire') {
+        // 揺れる炎
+        for (let i = 0; i < 40; i++) {
+          const a = i * 2.39996 + q.id;
+          const d = Math.sqrt((i + 0.5) / 40) * R;
+          const fx = cx + Math.cos(a) * d;
+          const fy = cy + Math.sin(a) * d;
+          const h = 10 + Math.sin(this.time * 9 + i * 1.7) * 5;
+          ctx.globalAlpha = 0.75;
+          ctx.fillStyle = i % 3 ? '#ff9a3a' : '#ffd46a';
+          ctx.beginPath();
+          ctx.ellipse(fx, fy - h / 2, 5, h, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+  }
+
   private drawMinimap(view: ViewState, localId: number): void {
     const { ctx } = this;
     if (!this.miniCanvas) return;
@@ -3557,6 +3627,7 @@ export class Renderer {
       ctx.fillRect(-4, -2.5, 8, 5);
       ctx.restore();
     }
+    this.drawZonesMap(view, X, Y, s, false);
     for (const st of view.sites ?? []) {
       if (st.done) continue;
       const sx = X(st.tx + 0.5);
@@ -3899,6 +3970,7 @@ export class Renderer {
     ctx.fillRect(mx + mw - B, my + B, B, mh - 2 * B);
     ctx.restore();
     this.drawMapRoutes(ctx, X, Y, s);
+    this.drawZonesMap(view, X, Y, s, true);
     const searched = this.searchStats();
     this.world.locations.forEach((loc, i) => {
       if (loc.kind === 'base' || !this.locExplored(loc)) return;

@@ -107,7 +107,7 @@ import { ACHVS, emptyRun, type RunStats } from './achievements';
 import { ASK_ITEMS, makePerson, moraleMorning, moraleMul, type Person, TRAIT_NAME } from './people';
 import { clampRep, type Rep, raidChance, START_REP, tribute } from './factions';
 import { buyLot, buyPrice, sellPrice, TRADE_ID, traderDay, traderStock } from './trade';
-import { BUILD_ID_START, type DistrictKind, districtAt, directionName, EDGE_BAND, edgeDistance, generateWorld, type Location, locationAt, objIsSolid, tierAtDistance, TileWorld } from './world';
+import { BUILD_ID_START, type DistrictKind, districtAt, directionName, EDGE_BAND, edgeDistance, generateWorld, type Location, locationAt, objIsSolid, tierAtDistance, TileWorld, type WZone, zoneAt } from './world';
 
 interface SimPlayer extends PlayerSnap {
   queue: InputFrame[];
@@ -746,7 +746,7 @@ export class HostSimulation {
 
   /** 追加の保存項目（拡張用） */
   protected saveExtra(): Record<string, unknown> {
-    return { people: this.people, morale: this.morale, rep: this.rep, raid: this.raid, trader: this.trader, tstock: this.trader ? this.contents.get(TRADE_ID) : undefined, ach: { run: this.run, got: [...this.achGot], codex: [...this.codexGot] }, titansKilled: this.titansKilled, weekly: this.weekly, mods: [...this.mods], locks: [...this.locks.entries()].map(([k, v]) => [k, v.levers]), survivors: this.survivors, notesRead: this.notesRead, runMode: this.runMode, rescue: this.rescue, rsites: this.rsites, sites: this.sites, siteSeq: this.siteSeq, jobs: this.jobs, jobSeq: this.jobSeq, radioDone: this.radioDone, vehicles: this.vehicles.map((v) => ({ ...v, seats: [-1, -1, -1], inp: null, spd: 0 })), vehSeq: this.vehSeq };
+    return { zones: this.world.zones, zoneSeq: this.zoneSeq, people: this.people, morale: this.morale, rep: this.rep, raid: this.raid, trader: this.trader, tstock: this.trader ? this.contents.get(TRADE_ID) : undefined, ach: { run: this.run, got: [...this.achGot], codex: [...this.codexGot] }, titansKilled: this.titansKilled, weekly: this.weekly, mods: [...this.mods], locks: [...this.locks.entries()].map(([k, v]) => [k, v.levers]), survivors: this.survivors, notesRead: this.notesRead, runMode: this.runMode, rescue: this.rescue, rsites: this.rsites, sites: this.sites, siteSeq: this.siteSeq, jobs: this.jobs, jobSeq: this.jobSeq, radioDone: this.radioDone, vehicles: this.vehicles.map((v) => ({ ...v, seats: [-1, -1, -1], inp: null, spd: 0 })), vehSeq: this.vehSeq };
   }
 
   /** セーブから再開：同じシードで世界を作り直し、変化と状態を戻す。ロビーの各スロットに保存された人を割り当てる */
@@ -771,6 +771,9 @@ export class HostSimulation {
     sim.mods = new Set(cleanMods((data.extra as { mods?: unknown } | undefined)?.mods));
     sim.weekly = (data.extra as { weekly?: string } | undefined)?.weekly ?? '';
     sim.titansKilled = (data.extra as { titansKilled?: number } | undefined)?.titansKilled ?? 0;
+    const zx = data.extra as { zones?: WZone[]; zoneSeq?: number } | undefined;
+    sim.world.zones = zx?.zones ?? [];
+    sim.zoneSeq = zx?.zoneSeq ?? 1;
     const fx = data.extra as { rep?: Rep; raid?: { stage: 'demand' | 'coming'; amount: number; t: number } | null } | undefined;
     if (fx?.rep) sim.rep = { ...START_REP, ...fx.rep };
     if (fx?.raid?.stage === 'demand') sim.raid = fx.raid;
@@ -1009,6 +1012,7 @@ export class HostSimulation {
       sites: [...this.sites, ...this.rsites].map((x) => ({ id: x.id, kind: x.kind, name: x.name, tx: x.tx, ty: x.ty, crate: x.crate, ...(x.done ? { done: true } : {}) })),
       rescue: this.rescueSnap(),
       rep: this.rep,
+      ...(this.world.zones.length ? { wz: this.world.zones } : {}),
       ...(this.raid ? { raid: { stage: this.raid.stage, amount: this.raid.amount, t: Math.round(this.raid.t) } } : {}),
       ...(this.trader ? { trader: { x: Math.round(this.trader.x), y: Math.round(this.trader.y) } } : {}),
       ...(this.npcs.length ? { npcs: this.npcs.map((n) => ({ id: n.id, x: Math.round(n.x), y: Math.round(n.y), a: r2(n.a), hp: Math.round(n.hp), role: n.role, follow: n.follow })) } : {}),
@@ -1123,6 +1127,7 @@ export class HostSimulation {
     this.updateSites(dt);
     if (this.trader && this.minute() >= 18 * 60) this.traderLeave();
     this.updateRaid(dt);
+    this.updateZones(dt);
     if ((this.achT -= dt) <= 0) {
       this.achT = 1;
       this.achTick();
@@ -1307,6 +1312,7 @@ export class HostSimulation {
         this.events.push({ k: 'banner', t: '冬が来た', s: '雪が積もった。外は冷え、食べ物は乏しい。足跡を感染体に追われる', c: '#cfe6ff', snd: 'night' });
       this.newJobs(true);
       this.peopleAsk();
+      this.worldChanges();
       this.newSites(true);
       this.dayTip();
       // 次の補給物資の投下時刻
@@ -2720,6 +2726,100 @@ export class HostSimulation {
     for (const p of this.players) if (p.viewing === TRADE_ID) p.viewing = 0;
     this.events.push({ k: 'feed', cat: 'info', t: `商人の一団は去った（次は ${this.rep.m >= 70 ? 2 : 3} 日後）`, c: '#aab4c8' });
   }
+  /** 世界の変化：毎朝、火事・停電・洪水・縄張りが起き、日を追って広がる・収まる */
+  private zoneSeq = 1;
+  private zoneT = 0;
+  private worldChanges(): void {
+    const z = this.world.zones;
+    const name = (q: WZone) => `${directionName(q.x, q.y)}`;
+    for (const q of z) {
+      q.age++;
+      if (q.kind === 'fire') {
+        if (q.age >= 3) {
+          q.kind = 'burnt';
+          q.age = 0;
+          this.events.push({ k: 'feed', cat: 'info', t: `${name(q)}の火事が燃え尽きた（焼け跡は何も残っていない）`, c: '#aab4c8' });
+        } else {
+          q.r = Math.min(16, q.r + 3);
+          this.burnZone(q);
+          this.events.push({ k: 'feed', cat: 'danger', t: `${name(q)}の火事が燃え広がった（半径 ${q.r}m）`, c: '#e0803a' });
+        }
+      } else if (q.kind === 'nest') {
+        if ((q.kills ?? 0) >= 12) {
+          q.r -= 4;
+          q.kills = 0;
+          this.events.push({ k: 'feed', cat: 'up', t: q.r <= 3 ? `${name(q)}の感染体の縄張りを潰した` : `${name(q)}の感染体の縄張りが縮んだ`, c: '#9fd07f' });
+        } else {
+          q.r = Math.min(18, q.r + 2);
+          this.events.push({ k: 'feed', cat: 'danger', t: `${name(q)}の感染体の縄張りが広がった（中で 12 体倒すと縮む）`, c: '#c08af0' });
+        }
+      }
+    }
+    this.world.zones = z.filter((q) => !(q.kind === 'burnt' && q.age >= 6) && !(q.kind === 'blackout' && q.age >= 4) && !(q.kind === 'flood' && q.age >= 2) && !(q.kind === 'nest' && q.r <= 3));
+    if (this.day < 3 || Math.random() > 0.6) return;
+    const has = (k: WZone['kind']) => this.world.zones.filter((q) => q.kind === k).length;
+    const kinds = (['fire', 'blackout', 'flood', 'nest'] as const).filter((k) => has(k) < (k === 'fire' || k === 'flood' ? 1 : 2));
+    if (!kinds.length) return;
+    const kind = kinds[Math.floor(Math.random() * kinds.length)];
+    const far = (x: number, y: number) => Math.hypot(x - BASE_TX, y - BASE_TY) > 22;
+    let at: [number, number] | null = null;
+    for (let t = 0; t < 200 && !at; t++) {
+      if (kind === 'flood') {
+        const x = 4 + Math.floor(Math.random() * (MAP_W - 8));
+        const y = 4 + Math.floor(Math.random() * (MAP_H - 8));
+        if (this.world.terrainAt(x, y) === T_WATER && far(x, y)) at = [x, y];
+      } else {
+        const ls = this.world.locations.filter((l) => l.kind !== 'base' && l.tier >= (kind === 'nest' ? 2 : 1) && far(l.x, l.y));
+        const l = ls[Math.floor(Math.random() * ls.length)];
+        if (l) at = [Math.floor(l.x + l.w / 2), Math.floor(l.y + l.h / 2)];
+      }
+    }
+    if (!at) return;
+    const q: WZone = { id: this.zoneSeq++, kind, x: at[0], y: at[1], r: kind === 'fire' ? 5 : kind === 'blackout' ? 14 : kind === 'flood' ? 9 : 8, age: 0 };
+    this.world.zones.push(q);
+    if (kind === 'fire') this.burnZone(q);
+    const msg = kind === 'fire' ? `${name(q)}で火事 — 燃え広がり、中の入れ物は焼ける。近づくとやけどする` : kind === 'blackout' ? `${name(q)}で停電 — 夜は感染体が多くなる（4 日）` : kind === 'flood' ? `${name(q)}の川があふれた — 水に浸かった所は歩きにくい（2 日）` : `${name(q)}に感染体の縄張りができた — 中は感染体が多く、日ごとに広がる`;
+    this.events.push({ k: 'feed', cat: 'danger', t: `無線：${msg}（地図に印）`, c: kind === 'fire' ? '#e0803a' : kind === 'flood' ? '#6fb0f0' : kind === 'nest' ? '#c08af0' : '#aab4c8', snd: 'alarm' });
+  }
+  /** 火事の範囲の入れ物は焼ける */
+  private burnZone(q: WZone): void {
+    for (const o of this.world.objects.values()) {
+      if (!CONTAINER_KINDS.has(o.kind) || o.kind === 'box' || o.kind === 'safe') continue;
+      if ((o.tx - q.x) ** 2 + (o.ty - q.y) ** 2 > q.r * q.r) continue;
+      if (this.jobs.some((j) => j.crate === o.id) || [...this.sites, ...this.rsites].some((st) => st.crate === o.id)) continue;
+      this.contents.delete(o.id);
+      if (o.ready) {
+        o.ready = 0;
+        o.regrowT = CYCLE_SECONDS * 6;
+        this.changed.add(o.id);
+      }
+    }
+  }
+  /** 火事の熱（1 秒ごと） */
+  private updateZones(dt: number): void {
+    if (!this.world.zones.length || (this.zoneT -= dt) > 0) return;
+    this.zoneT = 1;
+    for (const q of this.world.zones) {
+      if (q.kind !== 'fire') continue;
+      const R = q.r * TILE;
+      const cx = (q.x + 0.5) * TILE;
+      const cy = (q.y + 0.5) * TILE;
+      for (const p of this.players) {
+        if (p.status !== 'alive' || p.veh !== undefined || Math.hypot(p.x - cx, p.y - cy) > R) continue;
+        this.damagePlayer(p, 5);
+        this.pop(p, '火事！ 熱い — 離れろ', '#e0803a');
+      }
+      for (const zz of this.zombies) if (!zz.dead && zz.type !== 'titan' && Math.hypot(zz.x - cx, zz.y - cy) <= R) this.damageZombie(zz, 10, -1, 0, 0, 0, true);
+    }
+  }
+  /** そのチャンクの感染体の多さ（停電の夜・縄張り） */
+  private zoneDensity(tx: number, ty: number): number {
+    if (!this.world.zones.length) return 1;
+    let m = 1;
+    if (zoneAt(this.world.zones, tx, ty, 'nest')) m *= 2;
+    if (this.phase === 'night' && zoneAt(this.world.zones, tx, ty, 'blackout')) m *= 1.6;
+    return m;
+  }
   /** 拠点の生存者（survivors と同じ並び）と士気 */
   people: Person[] = [];
   morale = 60;
@@ -4131,7 +4231,7 @@ export class HostSimulation {
     const edge = edgeDistance(x0 + CHUNK / 2, y0 + CHUNK / 2) < EDGE_BAND ? 2 : 0;
     const cd = districtAt(this.world.districts, x0 + CHUNK / 2, y0 + CHUNK / 2);
     const dens = cd ? DISTRICT_ZOMBIES[cd.kind].density : 1;
-    const wanderers = mid < 16 ? 0 : Math.round((tier + edge + (this.phase === 'night' ? 1 : 0)) * dens);
+    const wanderers = mid < 16 ? 0 : Math.round((tier + edge + (this.phase === 'night' ? 1 : 0)) * dens * this.zoneDensity(x0 + CHUNK / 2, y0 + CHUNK / 2));
     for (let k = 0; k < wanderers && this.zombies.length < MAX_ZOMBIES && room > 0; k++, room--) this.spawnOutdoorIn(i, minDist);
   }
 
@@ -5440,6 +5540,10 @@ export class HostSimulation {
       }
     }
     const killer = this.players.find((p) => p.id === owner);
+    if (this.world.zones.length) {
+      const nz = zoneAt(this.world.zones, Math.floor(z.x / TILE), Math.floor(z.y / TILE), 'nest');
+      if (nz) nz.kills = (nz.kills ?? 0) + 1;
+    }
     if (z.rd) {
       this.repAdd('r', -2);
       if (Math.random() < 0.5) {

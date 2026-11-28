@@ -344,6 +344,8 @@ export interface ViewState {
   npcs?: { id: number; x: number; y: number; a: number; hp: number; role: string; follow: number }[];
   /** 交易：拠点に来ている商人 */
   trader?: { x: number; y: number };
+  /** 世界の変化（火事・停電・洪水・縄張り） */
+  wz?: { id: number; kind: 'fire' | 'burnt' | 'blackout' | 'flood' | 'nest'; x: number; y: number; r: number; age: number; kills?: number }[];
   /** 勢力との関係 */
   rep?: { m: number; r: number; a: number };
   /** 略奪者の襲撃（予告／来ている） */
