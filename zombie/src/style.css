@@ -2665,3 +2665,27 @@ body > .achv-toasts {
 #scen-active {
   color: #f0d070;
 }
+
+/* ---------- 第 2 章へ ---------- */
+.result-next {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+  align-items: center;
+  margin: 8px 0;
+}
+.result-next > b,
+.result-next > small {
+  flex-basis: 100%;
+  text-align: center;
+}
+.result-next .btn {
+  display: flex;
+  flex-direction: column;
+  max-width: 260px;
+}
+.result-next .btn small {
+  font-size: 11px;
+  opacity: 0.8;
+}

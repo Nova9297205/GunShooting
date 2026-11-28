@@ -17,6 +17,7 @@ import type { SaveData } from './game/Engine';
 import type { GameMode, ObjKind, GameResult, LobbyPlayer, RunMode, StartInfo } from './types';
 import { cleanMods, MODS, modMult } from './game/mods';
 import { loadWeekly, saveWeekly, type Weekly, weeklyFor } from './game/weekly';
+import { type Region, REGION_DESC, REGION_NAME } from './game/region';
 import { decodeScenario, encodeScenario, goalText, type Scenario } from './game/scenario';
 import { isUnlocked, recordRun, UNLOCKS, unlockedIds } from './game/unlocks';
 
@@ -319,7 +320,7 @@ function startAsHost(m: 'solo' | 'host', players: LobbyPlayer[], save: SaveData 
     } else sim.applyBaseUnlocks(baseUnlocks());
   }
   // 続きからのときは、生成直後からの変化をすべてゲストに渡す
-  const info: StartInfo = save ? { players, seed: sim.seed, ...sim.fullWorldDiff() } : { players, seed: sim.seed, ...sim.fullWorldDiff() };
+  const info: StartInfo = sim.startInfo(players);
   if (m === 'host') net?.startGame(info);
   // 開発時のみ：コンソールから時間を進めるなどのデバッグ用
   if (import.meta.env.DEV) Object.assign(window, { __sim: sim, __audio: audio, __place: (k: ObjKind, x: number, y: number) => sim.debugPlace(k, x, y) });
@@ -358,7 +359,7 @@ function startLocal(cfg: LocalPlayerCfg[], save: SaveData | null): void {
     sim.setStart(runStart);
     sim.applyBaseUnlocks(baseUnlocks());
   }
-  const info: StartInfo = save ? { players, seed: sim.seed, ...sim.fullWorldDiff() } : { players, seed: sim.seed, ...sim.fullWorldDiff() };
+  const info: StartInfo = sim.startInfo(players);
   if (import.meta.env.DEV) Object.assign(window, { __sim: sim, __audio: audio });
   canvas.style.display = 'none';
   const rects = splitRects(cfg.length);
@@ -403,7 +404,40 @@ $('btn-local').addEventListener('click', () => {
   });
 });
 
+/** 第 2 章へ：救助ヘリで別の地域へ。持ち物・仲間の一部を持っていく */
+function startNextChapter(r: GameResult, region: Region): void {
+  if (!r.carry) return;
+  const players: LobbyPlayer[] = mode === 'host' && net ? net.players : [{ id: 0, name: sanitizeName(playerName(), 0), prof: loadProfile() }];
+  const sim = new HostSimulation(players, (Math.random() * 0x7fffffff) | 0, { region, chapter: (r.chapter ?? 1) + 1 });
+  sim.setRunMode(r.run ?? runMode);
+  sim.setMods(r.mods ?? []);
+  sim.carryIn(r.carry);
+  const info = sim.startInfo(players);
+  const m = mode === 'host' ? 'host' : 'solo';
+  if (m === 'host') net?.startGame(info);
+  if (import.meta.env.DEV) Object.assign(window, { __sim: sim });
+  startSession(m, info, 0, sim);
+}
+
 function showResult(r: GameResult): void {
+  // 救助されたら：次の章（港町・山岳）へ進める（ゲストはホストを待つ）
+  {
+    let nx = document.getElementById('result-next');
+    if (!nx) {
+      nx = document.createElement('div');
+      nx.id = 'result-next';
+      nx.className = 'result-next';
+      $('btn-result-back').before(nx);
+    }
+    nx.innerHTML = '';
+    if (r.won && r.carry) {
+      if (mode === 'guest') nx.innerHTML = '<small>ホストが次の章を始めるのを待っています…</small>';
+      else {
+        nx.innerHTML = `<b>第 ${(r.chapter ?? 1) + 1} 章へ</b><small>救助ヘリで次の地域へ。武器・リュック・バッグの 8 枠・所持金・設計図・生存者 2 人を持っていける</small>${(['port', 'mountain'] as Region[]).map((g) => `<button class="btn" data-region="${g}"><b>${REGION_NAME[g]}</b><small>${REGION_DESC[g]}</small></button>`).join('')}`;
+        nx.querySelectorAll<HTMLButtonElement>('[data-region]').forEach((b) => b.addEventListener('click', () => startNextChapter(r, b.dataset.region as Region)));
+      }
+    }
+  }
   if (r.won) audio.victory();
   else audio.gameOver();
   const head = $('result-head');

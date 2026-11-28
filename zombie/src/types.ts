@@ -478,6 +478,17 @@ export interface StartInfo {
   objs: ObjSnap[];
   /** 生成直後から取り除かれたオブジェクト（続きから・再接続のとき） */
   removed?: number[];
+  /** 第 2 章の地域と章の番号 */
+  region?: 'home' | 'port' | 'mountain';
+  chapter?: number;
+}
+
+/** 次の章へ持っていく物 */
+export interface Carry {
+  chapter: number;
+  players: { id: number; prim: Slot | null; sec: Slot | null; mel?: Slot; pack?: string; coin: number; bag: Slot[] }[];
+  people: { role: string; name: string; trait: string; like: string; foe?: number }[];
+  known: string[];
 }
 
 export interface GameResult {
@@ -496,6 +507,10 @@ export interface GameResult {
   run?: RunMode;
   /** 治療薬のエンディング（救助とは別の記録） */
   ending?: 'cure' | 'goal';
+  /** 第 2 章：章と地域・救助のとき次の章へ持っていく物 */
+  chapter?: number;
+  region?: 'home' | 'port' | 'mountain';
+  carry?: Carry;
   /** シナリオで遊んだときの名前 */
   scenario?: string;
   /** 1 日ごとの振り返り（最後の 30 日分） */

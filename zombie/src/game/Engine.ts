@@ -8,6 +8,8 @@
 //   ソロ・ホスト時のみ実行され、ゲストはスナップショットを受け取るだけ
 // ============================================================
 import type {
+  Carry,
+  StartInfo,
   Job,
   SiteSnap,
   VehicleSnap,
@@ -113,6 +115,7 @@ import { buildUnderground, isUnderId, type UnderLink, UNDER_ID } from './undergr
 import { buildUpstairs, isUpperId, UPPER_ID } from './upstairs';
 import { type Broadcast, type BcKind, dir8, fill, TEMPLATES } from './broadcasts';
 import { BUFF_NAME, type BuffId, dishOf } from './food';
+import { applyRegion, type Region, REGION_DESC, REGION_NAME } from './region';
 import { clampRep, type Rep, raidChance, START_REP, tribute } from './factions';
 import { buyLot, buyPrice, sellPrice, TRADE_ID, traderDay, traderStock } from './trade';
 import { BUILD_ID_START, type DistrictKind, districtAt, directionName, EDGE_BAND, edgeDistance, generateWorld, type Location, locationAt, objIsSolid, tierAtDistance, TileWorld, type WZone, zoneAt } from './world';
@@ -508,8 +511,10 @@ export class HostSimulation {
   /** 統計（テスト・デバッグ用） */
   stats = { activations: 0, deactivations: 0, despawned: 0, active: 0 };
 
-  constructor(lobby: LobbyPlayer[], seed: number) {
+  constructor(lobby: LobbyPlayer[], seed: number, opts: { region?: Region; chapter?: number } = {}) {
     this.seed = seed;
+    this.region = opts.region ?? 'home';
+    this.chapter = opts.chapter ?? 1;
     const gen = generateWorld(seed);
     this.world = new TileWorld<SimObj>(gen.terrain);
     for (const o of gen.objs) this.world.setObj({ ...o, regrowT: 0 });
@@ -519,6 +524,8 @@ export class HostSimulation {
     this.world.districts = gen.districts;
     this.world.features = gen.features;
     this.world.vec = gen.vec;
+    // 第 2 章の地域：地形を作り変える（ゲストも同じ）
+    for (const o of applyRegion(this.world as unknown as TileWorld, seed, this.region)) this.world.setObj({ ...o, regrowT: 0 } as SimObj);
     // 地下：シードから同じ形（ゲストも作る）。地上にマンホール・駅の階段を置く
     {
       const ug = buildUnderground(seed, this.world as unknown as TileWorld);
@@ -701,12 +708,13 @@ export class HostSimulation {
 
   /** 追加の保存項目（拡張用） */
   protected saveExtra(): Record<string, unknown> {
-    return { scen: this.scen, scenName: this.scenName, journal: this.journal, known: [...this.known], bcs: this.bcs, bcSeq: this.bcSeq, bcObj: this.bcObj, cure: this.cure, zones: this.world.zones, zoneSeq: this.zoneSeq, people: this.people, morale: this.morale, rep: this.rep, raid: this.raid, trader: this.trader, tstock: this.trader ? this.contents.get(TRADE_ID) : undefined, ach: { run: this.run, got: [...this.achGot], codex: [...this.codexGot] }, titansKilled: this.titansKilled, weekly: this.weekly, mods: [...this.mods], locks: [...this.locks.entries()].map(([k, v]) => [k, v.levers]), survivors: this.survivors, notesRead: this.notesRead, runMode: this.runMode, rescue: this.rescue, rsites: this.rsites, sites: this.sites, siteSeq: this.siteSeq, jobs: this.jobs, jobSeq: this.jobSeq, radioDone: this.radioDone, vehicles: this.vehicles.map((v) => ({ ...v, seats: v.seats.map(() => -1), inp: null, spd: 0 })), vehSeq: this.vehSeq };
+    return { region: this.region, chapter: this.chapter, scen: this.scen, scenName: this.scenName, journal: this.journal, known: [...this.known], bcs: this.bcs, bcSeq: this.bcSeq, bcObj: this.bcObj, cure: this.cure, zones: this.world.zones, zoneSeq: this.zoneSeq, people: this.people, morale: this.morale, rep: this.rep, raid: this.raid, trader: this.trader, tstock: this.trader ? this.contents.get(TRADE_ID) : undefined, ach: { run: this.run, got: [...this.achGot], codex: [...this.codexGot] }, titansKilled: this.titansKilled, weekly: this.weekly, mods: [...this.mods], locks: [...this.locks.entries()].map(([k, v]) => [k, v.levers]), survivors: this.survivors, notesRead: this.notesRead, runMode: this.runMode, rescue: this.rescue, rsites: this.rsites, sites: this.sites, siteSeq: this.siteSeq, jobs: this.jobs, jobSeq: this.jobSeq, radioDone: this.radioDone, vehicles: this.vehicles.map((v) => ({ ...v, seats: v.seats.map(() => -1), inp: null, spd: 0 })), vehSeq: this.vehSeq };
   }
 
   /** セーブから再開：同じシードで世界を作り直し、変化と状態を戻す。ロビーの各スロットに保存された人を割り当てる */
   static fromSave(lobby: LobbyPlayer[], data: SaveData): HostSimulation {
-    const sim = new HostSimulation(lobby, data.seed);
+    const rg = data.extra as { region?: Region; chapter?: number } | undefined;
+    const sim = new HostSimulation(lobby, data.seed, { region: rg?.region, chapter: rg?.chapter });
     sim.events = [];
     const rx = data.extra as { rsites?: (SiteSnap & { guards: boolean })[]; rescue?: { stage: number; parts: number; day: number }; runMode?: RunMode } | undefined;
     if (rx?.rsites) {
@@ -1203,6 +1211,9 @@ export class HostSimulation {
         won,
         run: this.runMode,
         journal: this.journal.slice(-30),
+        chapter: this.chapter,
+        region: this.region,
+        ...(won && ending === 'rescue' ? { carry: this.carryOut() } : {}),
         ...(won && ending === 'cure' ? { ending: 'cure' as const } : {}),
         ...(won && ending === 'goal' ? { ending: 'goal' as const } : {}),
         ...(this.scenName ? { scenario: this.scenName } : {}),
@@ -2273,6 +2284,8 @@ export class HostSimulation {
       if (this.phase === 'night') gain += 0.1;
       // 冬：晴れていても外は冷える（夜はさらに）
       if (this.winter()) gain += this.phase === 'night' ? 0.22 : 0.13;
+      // 山岳：いつも冷える
+      if (this.region === 'mountain') gain += this.phase === 'night' ? 0.18 : 0.08;
     }
     if (countItem(p.bag, 'coat') > 0) gain *= 0.5;
     if (p.bf?.warm) gain *= 0.3;
@@ -3682,6 +3695,42 @@ export class HostSimulation {
   /** 週替わりの挑戦の週（そうでなければ空） */
   weekly = '';
   /** シナリオ（コードで共有した遊び方）：名前と目標 */
+  /** 第 2 章：地域と章の番号 */
+  region: Region = 'home';
+  chapter = 1;
+  /** ゲストに送る開始情報（地図の種・地域・変化） */
+  startInfo(players: LobbyPlayer[]): StartInfo {
+    return { players, seed: this.seed, region: this.region, chapter: this.chapter, ...this.fullWorldDiff() };
+  }
+  /** 救助されたときに次の章へ持っていく物 */
+  private carryOut(): Carry {
+    return {
+      chapter: this.chapter,
+      players: this.players.map((p) => ({ id: p.id, prim: p.prim, sec: p.sec, mel: p.mel, pack: p.pack, coin: p.coin ?? 0, bag: p.bag.filter((x): x is Slot => !!x).slice(0, 8) })),
+      people: this.people.slice(0, 2),
+      known: [...this.known],
+    };
+  }
+  /** 前の章から持ってきた物を受け取る（武器・リュック・バッグの 8 枠・所持金・設計図・生存者 2 人） */
+  carryIn(c: Carry): void {
+    for (const cp of c.players) {
+      const p = this.players.find((q) => q.id === cp.id);
+      if (!p) continue;
+      if (cp.prim) p.prim = cp.prim;
+      if (cp.sec) p.sec = cp.sec;
+      if (cp.mel) p.mel = cp.mel;
+      if (cp.pack) p.pack = cp.pack as ItemId;
+      p.coin = cp.coin;
+      p.bag = emptyBag(p.bag.length);
+      for (const sl of cp.bag) addItem(p.bag, sl.id, sl.n, sl.w);
+    }
+    for (const k of c.known) this.known.add(k);
+    for (const pp of c.people) {
+      this.survivors.push(pp.role);
+      this.people.push(pp as Person);
+    }
+    this.events.push({ k: 'banner', t: `第 ${this.chapter} 章：${REGION_NAME[this.region]}`, s: `${REGION_DESC[this.region]}。持ってきた物と仲間で、また生き延びろ`, c: '#f0d070', snd: 'day' });
+  }
   /** シナリオの名前（結果に残す） */
   scenName = '';
   scen: { name: string; goal: 'rescue' | 'cure' | 'days' | 'kills'; n?: number } | null = null;
@@ -4850,6 +4899,13 @@ export class HostSimulation {
 
   /** 危険度と地区からゾンビの種類を選ぶ（例：軍用地は感染兵士、工業地区は巨漢と膨張体） */
   private typeAt(tier: number, tx: number, ty: number): ZombieType {
+    const t0 = this.typeAtBase(tier, tx, ty);
+    // 地域の脅威：港町は膨張体・酸を吐く者、山岳は大男・走る者が多い
+    if (this.region === 'port' && t0 === 'walker' && Math.random() < 0.25) return Math.random() < 0.5 ? 'bloater' : 'spitter';
+    if (this.region === 'mountain' && t0 === 'walker' && Math.random() < 0.3) return Math.random() < 0.4 ? 'brute' : 'runner';
+    return t0;
+  }
+  private typeAtBase(tier: number, tx: number, ty: number): ZombieType {
     const d = districtAt(this.world.districts, tx, ty);
     if (!d) return this.typeForTier(tier);
     tier = this.boostTier(tier);

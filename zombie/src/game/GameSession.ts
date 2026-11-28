@@ -5,6 +5,7 @@
 //   guest : 入力を送りつつ自機の移動・照準・射撃エフェクトをクライアント側予測で即時反映、
 //           他プレイヤー・ゾンビ・弾はスナップショット間を線形補間して描画
 // ============================================================
+import { applyRegion } from './region';
 import { buildUnderground, isUnderId, UNDER_ID } from './underground';
 import { buildUpstairs, isUpperId, UPPER_ID } from './upstairs';
 import { TRADE_ID } from './trade';
@@ -196,6 +197,8 @@ export class GameSession {
       this.surface.features = gen.features;
       this.surface.vec = gen.vec;
       for (const ob of gen.objs) this.surface.setObj({ ...ob });
+      // 第 2 章の地域（ホストと同じ形に作り変える）
+      for (const ob of applyRegion(this.surface, o.info.seed, o.info.region)) this.surface.setObj({ ...ob });
       const ug = buildUnderground(o.info.seed, this.surface);
       this.under = ug.world;
       for (const t of ug.tops) this.surface.setObj({ ...t });
@@ -488,7 +491,7 @@ export class GameSession {
   /** ホスト：再接続したゲストに送る開始情報（今のワールドの変化をすべて含む） */
   rejoinInfo(players: LobbyPlayer[]): StartInfo | null {
     if (!this.sim) return null;
-    return { players, seed: this.sim.seed, ...this.sim.fullWorldDiff() };
+    return this.sim.startInfo(players);
   }
 
   /** 変化したオブジェクトを、地上か地下の地図へ */
