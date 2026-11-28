@@ -701,7 +701,7 @@ export class HostSimulation {
 
   /** 追加の保存項目（拡張用） */
   protected saveExtra(): Record<string, unknown> {
-    return { known: [...this.known], bcs: this.bcs, bcSeq: this.bcSeq, bcObj: this.bcObj, cure: this.cure, zones: this.world.zones, zoneSeq: this.zoneSeq, people: this.people, morale: this.morale, rep: this.rep, raid: this.raid, trader: this.trader, tstock: this.trader ? this.contents.get(TRADE_ID) : undefined, ach: { run: this.run, got: [...this.achGot], codex: [...this.codexGot] }, titansKilled: this.titansKilled, weekly: this.weekly, mods: [...this.mods], locks: [...this.locks.entries()].map(([k, v]) => [k, v.levers]), survivors: this.survivors, notesRead: this.notesRead, runMode: this.runMode, rescue: this.rescue, rsites: this.rsites, sites: this.sites, siteSeq: this.siteSeq, jobs: this.jobs, jobSeq: this.jobSeq, radioDone: this.radioDone, vehicles: this.vehicles.map((v) => ({ ...v, seats: v.seats.map(() => -1), inp: null, spd: 0 })), vehSeq: this.vehSeq };
+    return { journal: this.journal, known: [...this.known], bcs: this.bcs, bcSeq: this.bcSeq, bcObj: this.bcObj, cure: this.cure, zones: this.world.zones, zoneSeq: this.zoneSeq, people: this.people, morale: this.morale, rep: this.rep, raid: this.raid, trader: this.trader, tstock: this.trader ? this.contents.get(TRADE_ID) : undefined, ach: { run: this.run, got: [...this.achGot], codex: [...this.codexGot] }, titansKilled: this.titansKilled, weekly: this.weekly, mods: [...this.mods], locks: [...this.locks.entries()].map(([k, v]) => [k, v.levers]), survivors: this.survivors, notesRead: this.notesRead, runMode: this.runMode, rescue: this.rescue, rsites: this.rsites, sites: this.sites, siteSeq: this.siteSeq, jobs: this.jobs, jobSeq: this.jobSeq, radioDone: this.radioDone, vehicles: this.vehicles.map((v) => ({ ...v, seats: v.seats.map(() => -1), inp: null, spd: 0 })), vehSeq: this.vehSeq };
   }
 
   /** セーブから再開：同じシードで世界を作り直し、変化と状態を戻す。ロビーの各スロットに保存された人を割り当てる */
@@ -727,6 +727,7 @@ export class HostSimulation {
     sim.weekly = (data.extra as { weekly?: string } | undefined)?.weekly ?? '';
     sim.titansKilled = (data.extra as { titansKilled?: number } | undefined)?.titansKilled ?? 0;
     {
+      sim.journal = (data.extra as { journal?: { day: number; lines: string[] }[] } | undefined)?.journal ?? [];
       sim.known = new Set((data.extra as { known?: string[] } | undefined)?.known ?? []);
       const bx = data.extra as { bcs?: Broadcast[]; bcSeq?: number; bcObj?: number } | undefined;
       sim.bcs = bx?.bcs ?? [];
@@ -829,7 +830,33 @@ export class HostSimulation {
   drainEvents(): GameEvent[] {
     const e = this.events;
     this.events = [];
+    // 1 日の振り返り：その日の大きな出来事を拾っておく
+    for (const ev of e) {
+      let t: string | null = null;
+      if (ev.k === 'banner' && !ev.t.startsWith('DAY ')) t = ev.t;
+      else if (ev.k === 'feed' && (ev.cat === 'up' || ev.cat === 'loot') && !ev.t.startsWith('✓')) t = ev.t.replace(/（[^）]*）$/, '');
+      else if (ev.k === 'job') t = ev.t;
+      if (t && this.dayLog.events.length < 8 && !this.dayLog.events.includes(t)) this.dayLog.events.push(t.length > 60 ? t.slice(0, 58) + '…' : t);
+    }
     return e;
+  }
+
+  /** 1 日の振り返り（毎朝、前の日の分をまとめて出す） */
+  dayLog = { kills: 0, searched: 0, built: 0, crafted: 0, walked: 0, events: [] as string[] };
+  journal: { day: number; lines: string[] }[] = [];
+  private writeDiary(): void {
+    const d = this.dayLog;
+    const day = this.day - 1;
+    if (day < 1) return;
+    const lines = [
+      `倒した感染体 ${d.kills} 体・漁った入れ物 ${d.searched}・歩いた距離 ${Math.round(d.walked / TILE)}m${d.built ? `・建てた物 ${d.built}` : ''}${d.crafted ? `・作った物 ${d.crafted}` : ''}`,
+      ...d.events.slice(0, 6),
+    ];
+    if (!d.events.length) lines.push(d.kills > 30 ? '長い一日だった。弾の残りが気になる' : d.searched > 10 ? '物資を集めて回った一日' : '静かな一日だった');
+    this.journal.push({ day, lines });
+    if (this.journal.length > 90) this.journal.shift();
+    this.events.push({ k: 'diary', day, lines });
+    this.dayLog = { kills: 0, searched: 0, built: 0, crafted: 0, walked: 0, events: [] };
   }
 
   minute(): number {
@@ -1168,6 +1195,7 @@ export class HostSimulation {
         day: this.day,
         won,
         run: this.runMode,
+        journal: this.journal.slice(-30),
         ...(won && ending === 'cure' ? { ending: 'cure' as const } : {}),
         notes: this.notesRead,
         titans: this.titansKilled,
@@ -1299,6 +1327,7 @@ export class HostSimulation {
         this.events.push({ k: 'feed', cat: 'danger', t: `あと 3 日で冬（DAY ${this.day + 3}〜）：菜園が育たず、食べ物が見つかりにくくなり、外は冷える。缶詰・保存食を備蓄し、コートと焚き火の用意を`, c: '#a8d0f0', snd: 'alarm' });
       if (sd === this.winterStart())
         this.events.push({ k: 'banner', t: '冬が来た', s: '雪が積もった。外は冷え、食べ物は乏しい。足跡を感染体に追われる', c: '#cfe6ff', snd: 'night' });
+      this.writeDiary();
       this.newJobs(true);
       this.peopleAsk();
       this.bcMorning();
@@ -1339,6 +1368,7 @@ export class HostSimulation {
       if (veh) {
         if (p.seat === 0) veh.inp = { mx: f.mx, my: f.my };
       } else stepMovement(p, f, f.dt, p.status, this.worldOf(p));
+      this.dayLog.walked += Math.hypot(p.x - px, p.y - py);
       if (!dashing && p.dashTime > 0) this.gainXp(p, 1, 1.5);
       if (p.status === 'alive' && p.dashTime > 0) p.stepNoiseT += f.dt * 3;
       else if (Math.hypot(p.x - px, p.y - py) > 0.5) p.stepNoiseT += f.dt;
@@ -3973,6 +4003,7 @@ export class HostSimulation {
     this.flowTimer = Math.min(this.flowTimer, 0.1);
     this.events.push({ k: 'built', x: (tx + 0.5) * TILE, y: (ty + 0.5) * TILE, kind: def.kind, id: p.id });
     this.run.built++;
+    this.dayLog.built++;
     this.tutMark(p, TUT_BUILD);
     this.gainXp(p, 2, 2);
     this.makeNoise((tx + 0.5) * TILE, (ty + 0.5) * TILE, 120, false);
@@ -4091,6 +4122,7 @@ export class HostSimulation {
       const bag = this.groundBag(p.x, p.y);
       if (bag) addItem(this.contents.get(bag.id)!, r.out.id, left);
     }
+    this.dayLog.crafted++;
     this.pop(p, `${r.name} を作成`, '#c9a85a', 'craft');
     this.tutMark(p, TUT_CRAFT);
     this.gainXp(p, 2, 1);
@@ -4287,6 +4319,7 @@ export class HostSimulation {
     const cj = this.jobs.find((j) => j.crate === o.id && j.kind === 'cache' && !j.done);
     if (cj) this.completeJob(cj, p);
     this.bcFound(p, o.id);
+    if (o.ready && o.kind !== 'bag') this.dayLog.searched++;
     if (o.ready && o.kind !== 'bag') this.gainXp(p, 0, 4 + this.tierAt(o.tx, o.ty) * 3 + (o.kind === 'drop' ? 15 : 0));
     if (o.id === this.dropObj && o.ready) {
       this.dropObj = null;
@@ -6120,6 +6153,7 @@ export class HostSimulation {
       this.run.traits[z.trait] = (this.run.traits[z.trait] ?? 0) + 1;
     }
     if (killer) {
+      this.dayLog.kills++;
       this.run.kills++;
       this.run.byType[z.type] = (this.run.byType[z.type] ?? 0) + 1;
       if (killer.tool === Tool.Melee) this.run.meleeKills++;

@@ -234,6 +234,8 @@ export interface RunRecord {
   /** 救助されてクリア */
   won?: boolean;
   ending?: 'cure';
+  /** その回の日記（1 日 1 行） */
+  diary?: string[];
   run?: 'd30' | 'endless';
   /** 読んだ手記の数 */
   notes?: number;

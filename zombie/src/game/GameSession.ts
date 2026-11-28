@@ -354,6 +354,7 @@ export class GameSession {
   /** イベントを演出（パーティクル等）と効果音の両方へ */
   private onEvent(ev: GameEvent): void {
     if (ev.k === 'note' && ev.id === this.o.localId) this.showNote(ev);
+    if (ev.k === 'diary') this.showDiary(ev);
     if (ev.k === 'achv') {
       const a = ACHVS.find((x) => x.id === ev.id);
       if (a && markAchv(a.id)) this.toast(`🏆 実績：${a.name}`, a.desc, '#f0c040');
@@ -373,6 +374,48 @@ export class GameSession {
     if (ev.k === 'note' && ev.id === this.o.localId) this.showNote(ev);
     this.effects.handleEvent(ev, this.o.localId);
     if (ev.k === 'phit' && ev.id === this.o.localId) this.pad?.rumble(0.6, 0.4, 160);
+  }
+
+  /** 1 日の振り返り：朝に日記のカードを出す（クリック・Esc・15 秒で閉じる。「今後は出さない」も選べる） */
+  private diaryEl: HTMLDivElement | null = null;
+  private showDiary(ev: { day: number; lines: string[] }): void {
+    try {
+      if (localStorage.getItem('dn2d.diary') === 'off') return;
+    } catch {
+      /* 無視 */
+    }
+    this.diaryEl?.remove();
+    const el = document.createElement('div');
+    el.className = 'note-card diary-card';
+    const esc = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+    el.innerHTML = `<div class="note-n">日記</div><h3>DAY ${ev.day} の振り返り</h3>${ev.lines.map((l, i) => `<p${i === 0 ? ' class="diary-stats"' : ''}>${i ? '・' : ''}${esc(l)}</p>`).join('')}<div class="diary-act"><button class="btn small" data-act="close">閉じる</button><button class="btn small ghost" data-act="off">今後は出さない</button></div>`;
+    (this.o.root ?? document.body).appendChild(el);
+    this.diaryEl = el;
+    const close = () => {
+      el.remove();
+      if (this.diaryEl === el) this.diaryEl = null;
+      window.removeEventListener('keydown', onKey, true);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code === 'Escape' && this.diaryEl === el) {
+        e.stopImmediatePropagation();
+        close();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    el.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement).closest('[data-act="off"]')) {
+        try {
+          localStorage.setItem('dn2d.diary', 'off');
+        } catch {
+          /* 無視 */
+        }
+      }
+      close();
+    });
+    setTimeout(() => {
+      if (this.diaryEl === el) close();
+    }, 15000);
   }
 
   /** 実績・図鑑の知らせ（右上に積み重ね、数秒で消える） */

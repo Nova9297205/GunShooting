@@ -2574,3 +2574,39 @@ body > .achv-toasts {
 .factions small {
   color: #b8b29a;
 }
+
+/* ---------- 1 日の振り返り（日記） ---------- */
+.diary-card p {
+  margin: 4px 0;
+}
+.diary-card .diary-stats {
+  color: #8c6a3c;
+  font-size: 12px;
+}
+.diary-act {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+.result-journal {
+  max-height: 180px;
+  overflow: auto;
+  text-align: left;
+  font-size: 12px;
+  margin: 8px auto;
+  max-width: 560px;
+}
+.result-journal summary {
+  cursor: pointer;
+  color: #e0a33a;
+}
+.rj-day {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.rj-day span {
+  color: #bdb79e;
+}

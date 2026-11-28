@@ -407,6 +407,19 @@ function showResult(r: GameResult): void {
     : r.run === 'd30'
       ? `救助まで あと ${Math.max(0, 30 - r.day)} 日だった・手記 ${r.notes ?? 0}/24`
       : `読んだ手記 ${r.notes ?? 0}/24`;
+  // 日記：1 日ごとの振り返り
+  {
+    let jr = document.getElementById('result-journal');
+    if (!jr) {
+      jr = document.createElement('details');
+      jr.id = 'result-journal';
+      jr.className = 'result-journal';
+      $('result-record').after(jr);
+    }
+    const esc = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+    const js = r.journal ?? [];
+    jr.innerHTML = js.length ? `<summary>日記（${js.length} 日分）</summary>${js.map((j) => `<div class="rj-day"><b>DAY ${j.day}</b>${j.lines.map((l) => `<span>${esc(l)}</span>`).join('')}</div>`).join('')}` : '';
+  }
   if (r.score) $('result-sub').textContent += ` ・ 点数 ${r.score}${r.mods?.length ? `（ルールの変化 ×${modMult(r.mods)}）` : ''}`;
   if (r.weekly && r.score !== undefined) {
     const best = saveWeekly(r.weekly, { score: r.score, day: r.day, won: !!r.won });
@@ -422,7 +435,7 @@ function showResult(r: GameResult): void {
     prof.banked += mine.value;
     saveProfile(prof);
     // 戦績（上位10件）に追加
-    const { rank, best } = addRecord({ at: Date.now(), name: mine.name, day: r.day, kills: mine.kills, value: mine.value, mode, players: r.players.length, won: r.won, ...(cured ? { ending: 'cure' as const } : {}), run: r.run, notes: r.notes, score: r.score, mods: r.mods });
+    const { rank, best } = addRecord({ at: Date.now(), name: mine.name, day: r.day, kills: mine.kills, value: mine.value, mode, players: r.players.length, won: r.won, ...(cured ? { ending: 'cure' as const } : {}), diary: (r.journal ?? []).map((j) => `DAY ${j.day}：${j.lines[1] ?? j.lines[0]}`).slice(-10), run: r.run, notes: r.notes, score: r.score, mods: r.mods });
     $('result-record').textContent = best ? '★ 自己ベスト更新！' : rank <= 10 ? `戦績 ${rank} 位` : '';
     // 解放要素：通算の記録に足して、新しく解放された物を知らせる
     const fresh = recordRun({ day: r.day, kills: mine.kills, titans: r.titans ?? 0, notes: r.notes ?? 0, won: !!r.won && !cured, cured, run: r.run, mods: r.mods });

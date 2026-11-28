@@ -313,6 +313,8 @@ export type GameEvent =
   | { k: 'boom'; x: number; y: number }
   /** 全員が眠って朝まで時間が進んだ（画面を暗転） */
   | { k: 'sleep' }
+  /** 1 日の振り返り（朝に日記として出す） */
+  | { k: 'diary'; day: number; lines: string[] }
   /** 実績を取った（各ブラウザで保存して知らせる） */
   | { k: 'achv'; id: string }
   /** 図鑑に載った */
@@ -494,6 +496,8 @@ export interface GameResult {
   run?: RunMode;
   /** 治療薬のエンディング（救助とは別の記録） */
   ending?: 'cure';
+  /** 1 日ごとの振り返り（最後の 30 日分） */
+  journal?: { day: number; lines: string[] }[];
   players: { id: number; name: string; kills: number; value: number; xp: number[] }[];
 }
 
