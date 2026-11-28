@@ -5,6 +5,7 @@
 //   guest : 入力を送りつつ自機の移動・照準・射撃エフェクトをクライアント側予測で即時反映、
 //           他プレイヤー・ゾンビ・弾はスナップショット間を線形補間して描画
 // ============================================================
+import { ACHVS, CODEX, markAchv, markCodex } from './achievements';
 import { isTouchDevice, TouchControls } from '../ui/TouchControls';
 import { clearSave, writeSave } from './save';
 import { buildDef, buildSpotError, canAfford } from './build';
@@ -303,6 +304,7 @@ export class GameSession {
     clearInterval(this.pumpTimer);
     this.input.detach();
     this.touch?.destroy();
+    this.toastBox?.remove();
     window.removeEventListener('resize', this.onResize);
     audio.setMood(null);
   }
@@ -310,6 +312,14 @@ export class GameSession {
   /** イベントを演出（パーティクル等）と効果音の両方へ */
   private onEvent(ev: GameEvent): void {
     if (ev.k === 'note' && ev.id === this.o.localId) this.showNote(ev);
+    if (ev.k === 'achv') {
+      const a = ACHVS.find((x) => x.id === ev.id);
+      if (a && markAchv(a.id)) this.toast(`🏆 実績：${a.name}`, a.desc, '#f0c040');
+    } else if (ev.k === 'codex') {
+      const c = CODEX[ev.cat];
+      const it = c?.items.find((x) => x.id === ev.id);
+      if (it && markCodex(ev.cat, ev.id)) this.toast(`📖 図鑑：${c.name}`, it.name, '#9fd0f0');
+    }
     this.effects.handleEvent(ev, this.o.localId);
     audio.handleEvent(ev, this.o.localId);
     // ローカル協力：同じ画面のほかの人の演出にも渡す（音は 1 回だけ）
@@ -321,6 +331,24 @@ export class GameSession {
     if (ev.k === 'note' && ev.id === this.o.localId) this.showNote(ev);
     this.effects.handleEvent(ev, this.o.localId);
     if (ev.k === 'phit' && ev.id === this.o.localId) this.pad?.rumble(0.6, 0.4, 160);
+  }
+
+  /** 実績・図鑑の知らせ（右上に積み重ね、数秒で消える） */
+  private toastBox: HTMLDivElement | null = null;
+  private toast(t: string, sub: string, c: string): void {
+    if (!this.toastBox || !this.toastBox.isConnected) {
+      this.toastBox = document.createElement('div');
+      this.toastBox.className = 'achv-toasts';
+      (this.o.root ?? document.body).appendChild(this.toastBox);
+    }
+    const el = document.createElement('div');
+    el.className = 'achv-toast';
+    el.style.borderColor = c;
+    const esc = (x: string) => x.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
+    el.innerHTML = `<b style="color:${c}">${esc(t)}</b><span>${esc(sub)}</span>`;
+    this.toastBox.appendChild(el);
+    while (this.toastBox.children.length > 4) this.toastBox.firstChild?.remove();
+    setTimeout(() => el.remove(), 4500);
   }
 
   /** 手記を読んだ：画面に紙のメモを出す（ゲームは止まらない。クリック・Esc・時間で閉じる） */

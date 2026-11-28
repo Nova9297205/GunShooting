@@ -103,6 +103,7 @@ import { hasPerk, PERKS, type Facility, FACILITIES, MED_REGEN, SKILLS, levelOf, 
 import { NOTES } from './notes';
 import { cleanMods, MODS, type ModId, modMult } from './mods';
 import { TUT_ALL, TUT_BUILD, TUT_CRAFT, TUT_DANGER, TUT_DRIVE, TUT_EVERY, TUT_HORDE, TUT_JOB, TUT_PART, TUT_REWARD, TUT_SEARCH, TUT_SLEEP, TUT_STEPS, TUT_UPGRADE, TUT2_ALL, TUT2_REWARD, TUT2_STEPS } from './tutorial';
+import { ACHVS, emptyRun, type RunStats } from './achievements';
 import { BUILD_ID_START, type DistrictKind, districtAt, directionName, EDGE_BAND, edgeDistance, generateWorld, type Location, locationAt, objIsSolid, tierAtDistance, TileWorld } from './world';
 
 interface SimPlayer extends PlayerSnap {
@@ -742,7 +743,7 @@ export class HostSimulation {
 
   /** 追加の保存項目（拡張用） */
   protected saveExtra(): Record<string, unknown> {
-    return { titansKilled: this.titansKilled, weekly: this.weekly, mods: [...this.mods], locks: [...this.locks.entries()].map(([k, v]) => [k, v.levers]), survivors: this.survivors, notesRead: this.notesRead, runMode: this.runMode, rescue: this.rescue, rsites: this.rsites, sites: this.sites, siteSeq: this.siteSeq, jobs: this.jobs, jobSeq: this.jobSeq, radioDone: this.radioDone, vehicles: this.vehicles.map((v) => ({ ...v, seats: [-1, -1, -1], inp: null, spd: 0 })), vehSeq: this.vehSeq };
+    return { ach: { run: this.run, got: [...this.achGot], codex: [...this.codexGot] }, titansKilled: this.titansKilled, weekly: this.weekly, mods: [...this.mods], locks: [...this.locks.entries()].map(([k, v]) => [k, v.levers]), survivors: this.survivors, notesRead: this.notesRead, runMode: this.runMode, rescue: this.rescue, rsites: this.rsites, sites: this.sites, siteSeq: this.siteSeq, jobs: this.jobs, jobSeq: this.jobSeq, radioDone: this.radioDone, vehicles: this.vehicles.map((v) => ({ ...v, seats: [-1, -1, -1], inp: null, spd: 0 })), vehSeq: this.vehSeq };
   }
 
   /** セーブから再開：同じシードで世界を作り直し、変化と状態を戻す。ロビーの各スロットに保存された人を割り当てる */
@@ -767,6 +768,12 @@ export class HostSimulation {
     sim.mods = new Set(cleanMods((data.extra as { mods?: unknown } | undefined)?.mods));
     sim.weekly = (data.extra as { weekly?: string } | undefined)?.weekly ?? '';
     sim.titansKilled = (data.extra as { titansKilled?: number } | undefined)?.titansKilled ?? 0;
+    const ach = (data.extra as { ach?: { run?: Partial<RunStats>; got?: string[]; codex?: string[] } } | undefined)?.ach;
+    if (ach) {
+      sim.run = { ...emptyRun(), ...(ach.run ?? {}) };
+      sim.achGot = new Set(ach.got ?? []);
+      sim.codexGot = new Set(ach.codex ?? []);
+    }
     sim.survivors = (data.extra as { survivors?: string[] } | undefined)?.survivors ?? [];
     const lk = (data.extra as { locks?: [number, number[]][] } | undefined)?.locks;
     if (lk) sim.locks = new Map(lk.map(([k, v]) => [k, { levers: v, pulled: new Map() }]));
@@ -1090,6 +1097,10 @@ export class HostSimulation {
     this.updateNpcs(dt);
     if (this.lit.length || this.alarms.length) this.updatePower(dt);
     this.updateSites(dt);
+    if ((this.achT -= dt) <= 0) {
+      this.achT = 1;
+      this.achTick();
+    }
     if (this.tick % 10 === 0) this.updateTracks();
     if (this.tick % 30 === 0) for (const p of this.players) if (p.status === 'alive' && !((p.tut ?? 0) & TUT_DANGER) && this.tierAt(Math.floor(p.x / TILE), Math.floor(p.y / TILE)) >= 3) this.tutMark(p, TUT_DANGER);
     this.updateSleep();
@@ -1132,6 +1143,9 @@ export class HostSimulation {
   /** 終わり：救助された（won）／全滅 */
   private finish(won: boolean): void {
     {
+      this.run.won = won;
+      if (won) this.codex('ending', this.runMode === 'd30' ? 'rescue-d30' : 'rescue-endless');
+      this.achTick();
       this.gameOver = true;
       this.result = {
         day: this.day,
@@ -1202,6 +1216,7 @@ export class HostSimulation {
         this.hordeNight = false;
         this.hordeWaves = 0;
         this.hordeReward = true;
+        this.run.hordes++;
         for (const z of this.zombies) z.keep = false;
         for (const p of this.players) {
           if (p.status !== 'alive') continue;
@@ -1253,6 +1268,7 @@ export class HostSimulation {
       this.checkRescueParts();
       this.announceThreat();
       const sd = seasonDay(this.day);
+      if (sd === 1 && this.day > 1) this.run.winterSurvived = true;
       if (sd === 1 && this.day > 1) this.events.push({ k: 'banner', t: '春が来た', s: '雪が解けた。菜園がまた育ち、食べ物も見つかるようになる', c: '#c9e08a', snd: 'day' });
       if (sd === this.winterStart() - 3)
         this.events.push({ k: 'feed', cat: 'danger', t: `あと 3 日で冬（DAY ${this.day + 3}〜）：菜園が育たず、食べ物が見つかりにくくなり、外は冷える。缶詰・保存食を備蓄し、コートと焚き火の用意を`, c: '#a8d0f0', snd: 'alarm' });
@@ -2524,6 +2540,8 @@ export class HostSimulation {
       if (!crate || !crate.ready) {
         st.done = true;
         if (st.kind === 'tower') for (const q of this.players) if (q.status === 'alive') this.tutMark(q, TUT_PART);
+        if (st.kind === 'stash') this.run.stashes++;
+        if (st.kind === 'convoy') this.run.convoys++;
         if (st.kind === 'stash') this.events.push({ k: 'feed', cat: 'loot', t: `${st.name}を見つけた`, c: '#7fd8d0', snd: 'clear' });
         else if (st.kind === 'tower') this.events.push({ k: 'feed', cat: 'up', t: `${st.name}を制圧 — 救助無線の部品を拠点の無線へ持ち帰れ`, c: '#f0d070', snd: 'clear' });
         else this.events.push({ k: 'feed', cat: 'up', t: `異変を制圧：${st.name}`, c: '#c08af0', snd: 'clear' });
@@ -2652,6 +2670,55 @@ export class HostSimulation {
 
   /** 倒した巨像の数（解放要素の条件） */
   titansKilled = 0;
+  /** 実績と図鑑：この回の記録、この回で取った実績・図鑑（知らせたもの） */
+  run: RunStats = emptyRun();
+  achGot = new Set<string>();
+  codexGot = new Set<string>();
+  private achT = 0;
+  /** 図鑑に載せる（この回で初めてならイベントで知らせる。保存は各ブラウザ） */
+  codex(cat: string, id: string): void {
+    const k = `${cat}:${id}`;
+    if (this.codexGot.has(k)) return;
+    this.codexGot.add(k);
+    this.events.push({ k: 'codex', cat, id });
+  }
+  /** 記録を更新して、達成した実績を知らせる */
+  achTick(): void {
+    const r = this.run;
+    r.day = this.day;
+    r.titans = this.titansKilled;
+    r.notes = this.notesRead;
+    r.run = this.runMode;
+    r.mods = this.mods.size;
+    r.weekly = !!this.weekly;
+    r.solo = this.players.length <= 1;
+    for (const p of this.players) {
+      if (p.status !== 'alive') continue;
+      if (p.bag.some((b) => (b?.w?.q ?? 0) >= 4)) {
+        r.legendary = true;
+        this.codex('weapon', 'legend');
+      }
+      for (const w of [p.prim, p.sec]) {
+        if (!w) continue;
+        this.codex('weapon', w.id);
+        if ((w.w?.q ?? 0) >= 4) {
+          r.legendary = true;
+          this.codex('weapon', 'legend');
+        }
+      }
+      if (p.mel) this.codex('weapon', p.mel.id);
+      const d = districtAt(this.world.districts, Math.floor(p.x / TILE), Math.floor(p.y / TILE));
+      if (d) {
+        if (!r.districts.includes(d.kind)) r.districts.push(d.kind);
+        this.codex('district', d.kind);
+      }
+    }
+    for (const a of ACHVS) {
+      if (this.achGot.has(a.id) || !a.ok(r)) continue;
+      this.achGot.add(a.id);
+      this.events.push({ k: 'achv', id: a.id });
+    }
+  }
 
   /** 解放した拠点の初期設備を付ける（新しいゲームの開始時。週替わりの挑戦では付けない） */
   applyBaseUnlocks(refs: string[]): void {
@@ -3017,6 +3084,7 @@ export class HostSimulation {
     this.changed.add(o.id);
     this.flowTimer = Math.min(this.flowTimer, 0.1);
     this.events.push({ k: 'built', x: (tx + 0.5) * TILE, y: (ty + 0.5) * TILE, kind: def.kind, id: p.id });
+    this.run.built++;
     this.tutMark(p, TUT_BUILD);
     this.gainXp(p, 2, 2);
     this.makeNoise((tx + 0.5) * TILE, (ty + 0.5) * TILE, 120, false);
@@ -3314,6 +3382,7 @@ export class HostSimulation {
       o.ready = 0;
       // 探索済みの入れ物は 2〜3日ほどで中身が戻る（長い1日でも同じ所を回るだけにならない）
       o.regrowT = o.kind === 'safe' ? 1e12 : CYCLE_SECONDS * (2 + Math.random());
+      if (o.kind === 'safe') this.run.safes++;
       this.changed.add(o.id);
       this.events.push({ k: 'search', id: p.id, x: (o.tx + 0.5) * TILE, y: (o.ty + 0.5) * TILE, done: true });
       this.tutMark(p, TUT_SEARCH);
@@ -3889,6 +3958,7 @@ export class HostSimulation {
       if (o.kind === 'flood') this.lit.push({ x: (o.tx + 0.5) * TILE, y: (o.ty + 0.5) * TILE });
       else this.alarms.push({ o, t: 0 });
     }
+    if (this.lit.length) this.run.powered = true;
     if (running.length) this.events.push({ k: 'feed', cat: 'info', t: `発電機が動いている — 投光器 ${this.lit.length}・警報 ${this.alarms.length}（残りの燃料 ${running.map((g) => g.ready).join('/')} 晩分）`, c: '#e0c060' });
   }
 
@@ -4080,6 +4150,7 @@ export class HostSimulation {
       if (inBase(n.x, n.y)) {
         n.hp = -999;
         this.survivors.push(n.role);
+        this.run.survivors++;
         this.events.push({ k: 'banner', t: '生存者を保護した', s: `${ROLE_NAME[n.role]}が拠点に加わった — 毎朝、収納箱に${ROLE_GIFT[n.role]}を入れてくれる`, c: '#9fd0f0', snd: 'clear' });
         for (const q of this.players) if (q.status === 'alive') this.gainXp(q, 3, 30);
       } else if (n.hp <= 0) this.events.push({ k: 'feed', cat: 'danger', t: `${ROLE_NAME[n.role]}が感染体に襲われた…`, c: '#e07a60' });
@@ -4121,6 +4192,7 @@ export class HostSimulation {
       break;
     }
     const note = NOTES[n];
+    this.codex('note', String(n + 1));
     this.events.push({ k: 'note', id: p.id, n: n + 1, title: note.title, text: note.text.replace('{loc}', place || 'どこか') });
     if (place) this.events.push({ k: 'feed', cat: 'info', t: `${p.name} が手記を読んだ（${this.notesRead}/${NOTES.length}）— ${place}に隠し物資（地図に◆）`, c: '#7fd8d0' });
   }
@@ -5081,7 +5153,16 @@ export class HostSimulation {
       }
     }
     const killer = this.players.find((p) => p.id === owner);
+    this.codex('enemy', z.type);
+    if (z.elite && z.trait) {
+      this.codex('enemy', `tr-${z.trait}`);
+      this.run.elites++;
+      this.run.traits[z.trait] = (this.run.traits[z.trait] ?? 0) + 1;
+    }
     if (killer) {
+      this.run.kills++;
+      this.run.byType[z.type] = (this.run.byType[z.type] ?? 0) + 1;
+      if (killer.tool === Tool.Melee) this.run.meleeKills++;
       killer.kills++;
       const xp = z.type === 'brute' ? 12 : z.type === 'soldier' ? 9 : z.type === 'bloater' || z.type === 'spitter' ? 7 : z.type === 'crawler' ? 5 : z.type === 'runner' || z.type === 'screamer' ? 4 : 3;
       this.gainXp(killer, killer.tool === Tool.Melee ? 1 : 2, xp);
@@ -5114,6 +5195,7 @@ export class HostSimulation {
       }
       for (const q of this.players) if (q.status === 'alive') this.gainXp(q, 2, 60);
       this.titansKilled++;
+      this.codex('enemy', 'titan');
       this.events.push({ k: 'banner', t: '巨像を倒した！', s: '伝説の武器と「巨像の心臓」が落ちた', c: '#f0c040', snd: 'clear' });
     } else if (z.elite) {
       const bag = this.groundBag(z.x, z.y);

@@ -842,7 +842,7 @@ function nearestIn(from: HTMLElement, items: HTMLElement[], dir: string): HTMLEl
 
 /** 画面に出ているメニュー（設定・準備画面・パネル・タイトル） */
 function defaultScope(): HTMLElement | null {
-  for (const sel of ['#osk:not(.hidden) .osk-card', '#pad-modal:not(.hidden) .pad-card', '#local-modal:not(.hidden) .lp-card', 'body > .modal:not(.hidden)', '.screen:not(.hidden)']) {
+  for (const sel of ['#osk:not(.hidden) .osk-card', '#pad-modal:not(.hidden) .pad-card', '#local-modal:not(.hidden) .lp-card', '#achv-modal:not(.hidden) .achv-card', 'body > .modal:not(.hidden)', '.screen:not(.hidden)']) {
     const el = document.querySelector<HTMLElement>(sel);
     if (el && visible(el)) return el;
   }

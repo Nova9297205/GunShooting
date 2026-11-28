@@ -2426,3 +2426,111 @@ body > .note-card {
   opacity: 0.45;
   cursor: not-allowed;
 }
+
+/* ---------- 実績・図鑑 ---------- */
+.title-sub-btns {
+  margin-top: 8px;
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.title-sub-btns .pad-title-btn {
+  margin: 0;
+}
+#achv-modal {
+  position: fixed;
+  inset: 0;
+  background: rgba(5, 6, 4, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 9000;
+}
+#achv-modal.hidden {
+  display: none;
+}
+.achv-card {
+  width: min(640px, 94vw);
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  background: #15170f;
+  border: 1px solid rgba(224, 163, 58, 0.6);
+  padding: 14px 16px;
+  color: #e6e1cc;
+  font-size: 13px;
+}
+.achv-card h2 {
+  margin: 0 0 8px;
+  font-size: 18px;
+}
+.achv-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.achv-list {
+  overflow: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 6px;
+  min-height: 0;
+  flex: 1;
+}
+.achv-item {
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  padding: 6px 8px;
+  opacity: 0.5;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.achv-item.ok {
+  opacity: 1;
+  border-color: rgba(240, 192, 64, 0.55);
+}
+.achv-item span {
+  font-size: 11px;
+  color: #b8b29a;
+}
+.achv-foot {
+  margin-top: 10px;
+  text-align: right;
+}
+.achv-toasts {
+  position: absolute;
+  top: 64px;
+  right: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  z-index: 60;
+  pointer-events: none;
+}
+body > .achv-toasts {
+  position: fixed;
+}
+.achv-toast {
+  background: rgba(16, 18, 12, 0.92);
+  border: 1px solid;
+  border-left-width: 4px;
+  padding: 6px 10px;
+  display: flex;
+  flex-direction: column;
+  font-size: 12px;
+  color: #e6e1cc;
+  animation: achv-in 0.3s ease-out;
+  max-width: 260px;
+}
+.achv-toast span {
+  color: #b8b29a;
+  font-size: 11px;
+}
+@keyframes achv-in {
+  from {
+    transform: translateX(30px);
+    opacity: 0;
+  }
+}

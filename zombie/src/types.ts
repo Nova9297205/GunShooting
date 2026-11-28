@@ -292,7 +292,11 @@ export type GameEvent =
   /** ドラム缶の爆発 */
   | { k: 'boom'; x: number; y: number }
   /** 全員が眠って朝まで時間が進んだ（画面を暗転） */
-  | { k: 'sleep' };
+  | { k: 'sleep' }
+  /** 実績を取った（各ブラウザで保存して知らせる） */
+  | { k: 'achv'; id: string }
+  /** 図鑑に載った */
+  | { k: 'codex'; cat: string; id: string };
 
 /** 描画に必要なワールドの状態（オブジェクトは TileWorld 側で保持） */
 export interface ViewState {

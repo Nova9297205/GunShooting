@@ -1,6 +1,7 @@
 // ============================================================
 // エントリーポイント・UI制御（タイトル / プレイヤー名 / ロビー / リザルト）
 // ============================================================
+import { openAchv } from './ui/AchvPanel';
 import './style.css';
 import { MAX_PLAYERS, PLAYER_COLORS } from './game/constants';
 import { audio } from './game/Audio';
@@ -711,3 +712,4 @@ show('title');
 
 // コントローラー設定（タイトル画面）
 $('btn-title-pad').addEventListener('click', () => padSettings().toggle(true));
+$('btn-achv').addEventListener('click', () => openAchv(true));
