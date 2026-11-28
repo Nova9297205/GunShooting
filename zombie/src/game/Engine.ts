@@ -163,6 +163,8 @@ interface SimZombie extends ZombieSnap {
   bossCd?: number;
   stunT?: number;
   hitIds?: number[];
+  /** 巣の女王：次に這う者を産むまで */
+  queenT?: number;
   /** 酸を吐く者：次に吐けるまで */
   spitCd?: number;
   /** 最後に傷ついた時刻（再生の精鋭） */
@@ -708,7 +710,7 @@ export class HostSimulation {
 
   /** 追加の保存項目（拡張用） */
   protected saveExtra(): Record<string, unknown> {
-    return { region: this.region, chapter: this.chapter, scen: this.scen, scenName: this.scenName, journal: this.journal, known: [...this.known], bcs: this.bcs, bcSeq: this.bcSeq, bcObj: this.bcObj, cure: this.cure, zones: this.world.zones, zoneSeq: this.zoneSeq, people: this.people, morale: this.morale, rep: this.rep, raid: this.raid, trader: this.trader, tstock: this.trader ? this.contents.get(TRADE_ID) : undefined, ach: { run: this.run, got: [...this.achGot], codex: [...this.codexGot] }, titansKilled: this.titansKilled, weekly: this.weekly, mods: [...this.mods], locks: [...this.locks.entries()].map(([k, v]) => [k, v.levers]), survivors: this.survivors, notesRead: this.notesRead, runMode: this.runMode, rescue: this.rescue, rsites: this.rsites, sites: this.sites, siteSeq: this.siteSeq, jobs: this.jobs, jobSeq: this.jobSeq, radioDone: this.radioDone, vehicles: this.vehicles.map((v) => ({ ...v, seats: v.seats.map(() => -1), inp: null, spd: 0 })), vehSeq: this.vehSeq };
+    return { heatUntil: this.heatUntil, region: this.region, chapter: this.chapter, scen: this.scen, scenName: this.scenName, journal: this.journal, known: [...this.known], bcs: this.bcs, bcSeq: this.bcSeq, bcObj: this.bcObj, cure: this.cure, zones: this.world.zones, zoneSeq: this.zoneSeq, people: this.people, morale: this.morale, rep: this.rep, raid: this.raid, trader: this.trader, tstock: this.trader ? this.contents.get(TRADE_ID) : undefined, ach: { run: this.run, got: [...this.achGot], codex: [...this.codexGot] }, titansKilled: this.titansKilled, weekly: this.weekly, mods: [...this.mods], locks: [...this.locks.entries()].map(([k, v]) => [k, v.levers]), survivors: this.survivors, notesRead: this.notesRead, runMode: this.runMode, rescue: this.rescue, rsites: this.rsites, sites: this.sites, siteSeq: this.siteSeq, jobs: this.jobs, jobSeq: this.jobSeq, radioDone: this.radioDone, vehicles: this.vehicles.map((v) => ({ ...v, seats: v.seats.map(() => -1), inp: null, spd: 0 })), vehSeq: this.vehSeq };
   }
 
   /** セーブから再開：同じシードで世界を作り直し、変化と状態を戻す。ロビーの各スロットに保存された人を割り当てる */
@@ -737,6 +739,7 @@ export class HostSimulation {
     {
       sim.scen = (data.extra as { scen?: HostSimulation['scen'] } | undefined)?.scen ?? null;
       sim.scenName = (data.extra as { scenName?: string } | undefined)?.scenName ?? '';
+      sim.heatUntil = (data.extra as { heatUntil?: number } | undefined)?.heatUntil ?? 0;
       sim.journal = (data.extra as { journal?: { day: number; lines: string[] }[] } | undefined)?.journal ?? [];
       sim.known = new Set((data.extra as { known?: string[] } | undefined)?.known ?? []);
       const bx = data.extra as { bcs?: Broadcast[]; bcSeq?: number; bcObj?: number } | undefined;
@@ -1101,6 +1104,7 @@ export class HostSimulation {
         atk: z.atk,
         ...(z.elite ? { elite: true } : {}),
         ...(z.rd ? { rd: true } : {}),
+        ...(z.qn ? { qn: true } : {}),
         ...(z.tele ? { tele: z.tele } : {}),
         ...(z.trait ? { trait: z.trait } : {}),
       })),
@@ -1256,7 +1260,17 @@ export class HostSimulation {
       const finalNight = this.rescue.day > 0 && this.day + 1 >= this.rescue.day;
       // ボスの夜：10 日ごと・無線を直した晩・最後の夜。巨像が群れと一緒に来る
       this.bossPending = finalNight || this.day % (this.mods.has('bosses') ? 5 : 10) === 0 || this.bossNightDay === this.day;
-      const bossBanner = this.bossPending && !finalNight && !this.hordeDay(this.day);
+      // 期限なしの節目の夜：30 女王・60 大移動＋女王・90 巨像＋女王
+      const mile = this.runMode === 'endless' && [30, 60, 90].includes(this.day) && !finalNight;
+      if (mile) {
+        this.queenPending = true;
+        if (this.day === 90) this.bossPending = true;
+        this.hordeNight = true;
+        this.hordeWaves = this.day === 30 ? 3 : 5;
+        this.hordeT = 0;
+        this.events.push({ k: 'banner', t: `DAY ${this.day} - ${this.day === 30 ? '巣の女王の夜' : this.day === 60 ? '大移動の夜' : '最終局面'}`, s: this.day === 30 ? '這う者を産み続ける女王が群れと来る' : this.day === 60 ? 'いつもより長く、多くの群れが押し寄せる。女王も来る' : '巨像と女王がそろって来る。朝まで持ちこたえろ', c: '#c08af0', snd: 'horde' });
+      }
+      const bossBanner = !mile && this.bossPending && !finalNight && !this.hordeDay(this.day);
       if (bossBanner) {
         this.hordeNight = true;
         this.hordeWaves = 2;
@@ -1269,6 +1283,8 @@ export class HostSimulation {
         this.hordeWaves = 5;
         this.hordeT = 0;
         this.events.push({ k: 'banner', t: `DAY ${this.day} - 最後の夜`, s: '夜明けに救助ヘリが来る。それまで拠点を守り抜け！', c: '#f0c040', snd: 'horde' });
+      } else if (mile) {
+        /* 節目の夜は上で準備した */
       } else if (this.hordeDay(this.day)) {
         // 大群の夜：拠点の柵も破られる。3回に分けて押し寄せる
         this.hordeNight = true;
@@ -1295,7 +1311,7 @@ export class HostSimulation {
       } else this.events.push({ k: 'banner', t: `DAY ${this.day}`, s: '夜を越えた。物資を集めて拠点へ持ち帰れ', c: '#e0cfa8', snd: 'day' });
       // 夜露：雨水タンクに毎朝少しだけ水が貯まる
       for (const o of this.world.objects.values())
-        if (o.kind === 'raintank' && o.ready < RAINTANK_MAX) {
+        if (o.kind === 'raintank' && o.ready < RAINTANK_MAX && this.day > this.heatUntil) {
           o.ready++;
           this.changed.add(o.id);
         }
@@ -1348,6 +1364,7 @@ export class HostSimulation {
       if (sd === this.winterStart())
         this.events.push({ k: 'banner', t: '冬が来た', s: '雪が積もった。外は冷え、食べ物は乏しい。足跡を感染体に追われる', c: '#cfe6ff', snd: 'night' });
       this.writeDiary();
+      this.milestoneMorning();
       this.newJobs(true);
       this.peopleAsk();
       this.bcMorning();
@@ -1470,7 +1487,7 @@ export class HostSimulation {
       if (p.bf.regen && p.status === 'alive') p.hp = Math.min(p.maxHp, p.hp + 0.6 * dt);
       if (changed) this.updateMoveMods(p);
     }
-    if (!resting) p.hunger = Math.max(0, p.hunger - (100 / PLAYER.hungerSeconds) * dt * ((p.rested ?? 0) > 0 ? 0.75 : 1) * (this.winter() ? 1.3 : 1) * (p.job === 'cook' ? 0.85 : 1));
+    if (!resting) p.hunger = Math.max(0, p.hunger - (100 / PLAYER.hungerSeconds) * dt * ((p.rested ?? 0) > 0 ? 0.75 : 1) * (this.winter() ? 1.3 : 1) * (this.day <= this.heatUntil ? 1.3 : 1) * (p.job === 'cook' ? 0.85 : 1));
     if (p.hunger <= 0) {
       p.hp -= PLAYER.starveDps * dt;
       if (p.warnCd <= 0) {
@@ -5366,6 +5383,40 @@ export class HostSimulation {
   private bossNightDay = 0;
 
   /** 巨像を群れの外側に出す。体力は人数に合わせる（1 人でも罠と壁で倒せるように） */
+  /** 期限なしモードの進化：30・60・90 日で感染体が強くなる（0〜3） */
+  evo(): number {
+    if (this.runMode !== 'endless') return 0;
+    return this.day >= 90 ? 3 : this.day >= 60 ? 2 : this.day >= 30 ? 1 : 0;
+  }
+  /** 節目の夜（30・60・90 日）に巣の女王を出す */
+  private queenPending = false;
+  /** 季節の大事件：熱波（その日まで）。空腹の減りが早い */
+  heatUntil = 0;
+  /** 巣の女王：巨像の体で、近くに這う者を産み続ける 2 体目のボス */
+  spawnQueen(alive: SimPlayer[]): SimZombie | null {
+    const z = this.spawnTitan(alive);
+    if (!z) return null;
+    z.qn = true;
+    z.hp = z.maxHp = z.maxHp * 1.25;
+    z.queenT = 4;
+    this.events.push({ k: 'feed', cat: 'danger', t: '巣の女王が現れた — 近くに這う者を産み続ける。早く倒せ', c: '#c08af0', snd: 'alarm' });
+    return z;
+  }
+  /** 期限なしモードの節目：前の日に予告、その朝に進化 */
+  private milestoneMorning(): void {
+    if (this.runMode !== 'endless') return;
+    const next = [30, 60, 90].find((d) => d === this.day + 1);
+    if (next) this.events.push({ k: 'feed', cat: 'danger', t: `明日は DAY ${next}：感染体が進化し、${next === 30 ? '巣の女王' : next === 60 ? '大移動と巣の女王' : '巨像と巣の女王'}が来る。拠点を固めろ`, c: '#c08af0', snd: 'alarm' });
+    if ([30, 60, 90].includes(this.day)) {
+      const lv = this.evo();
+      this.events.push({ k: 'banner', t: `感染体が進化した（Lv${lv}）`, s: `体力 +${[0, 15, 30, 50][lv]}%・速さ +${[0, 5, 12, 20][lv]}% — 今夜は${this.day === 30 ? '巣の女王の夜' : this.day === 60 ? '大移動の夜' : '最終局面'}`, c: '#c08af0', snd: 'horde' });
+    }
+    // 季節の大事件：季節の 15 日目に熱波（3 日）
+    if (this.day >= 30 && seasonDay(this.day) === 15 && !this.winter()) {
+      this.heatUntil = this.day + 2;
+      this.events.push({ k: 'banner', t: '熱波', s: '3 日のあいだ猛暑が続く — 空腹の減りが早く（×1.3）、雨水がたまらない', c: '#f0a040', snd: 'alarm' });
+    }
+  }
   spawnTitan(alive: SimPlayer[]): SimZombie | null {
     const p = alive[Math.floor(Math.random() * alive.length)];
     for (let t = 0; t < 30; t++) {
@@ -5390,6 +5441,19 @@ export class HostSimulation {
 
   /** 巨像の行動：突進（構え 0.9 秒 → 一直線に走り、壁を壊す）と地鳴り（構え 0.8 秒 → 周りを吹き飛ばす）。処理したら true */
   private updateTitan(z: SimZombie, dt: number, near: { p: SimPlayer; d: number } | null): boolean {
+    if (z.qn && (z.queenT = (z.queenT ?? 4) - dt) <= 0) {
+      z.queenT = 5;
+      if (this.zombies.length < MAX_ZOMBIES - 4)
+        for (const side of [-1, 1]) {
+          const c = this.spawnZombie('crawler', z.x + side * 30, z.y + 20);
+          c.keep = true;
+          this.startChase(c);
+          if (near) {
+            c.targetX = near.p.x;
+            c.targetY = near.p.y;
+          }
+        }
+    }
     z.state = 'chase';
     z.stateT = 999;
     if (near) {
@@ -5516,7 +5580,7 @@ export class HostSimulation {
   }
   /** 体力の倍率：段階ごとに少しずつ。30 日目でも 1 日目の 2 倍未満（弾を撃ち込むだけの作業にしない） */
   private hpMul(): number {
-    return [1, 1.2, 1.4, 1.6][this.threat()] * (1 + 0.02 * ((Math.max(1, this.day) - 1) % 10)) * (this.mods.has('tough') ? 1.4 : 1);
+    return [1, 1.15, 1.3, 1.5][this.evo()] * [1, 1.2, 1.4, 1.6][this.threat()] * (1 + 0.02 * ((Math.max(1, this.day) - 1) % 10)) * (this.mods.has('tough') ? 1.4 : 1);
   }
   /** 出てくる種類：段階が上がるほど、危険な地区の顔ぶれに近づく */
   private boostTier(tier: number): number {
@@ -5659,7 +5723,7 @@ export class HostSimulation {
       wanderA: Math.random() * Math.PI * 2,
       wanderT: Math.random() * 3,
       senseT: Math.random() * 0.3,
-      speedMul: (0.85 + Math.random() * 0.3) * (isElite ? 1.15 : 1),
+      speedMul: (0.85 + Math.random() * 0.3) * (isElite ? 1.15 : 1) * [1, 1.05, 1.12, 1.2][this.evo()],
       ...(isElite ? { elite: true, trait: (['dash', 'regen', 'split', 'armor'] as const)[Math.floor(Math.random() * 4)] } : {}),
       stuckT: 0,
       route: null,
@@ -5878,6 +5942,10 @@ export class HostSimulation {
     if (this.bossPending) {
       this.bossPending = false;
       this.spawnTitan(alive);
+    }
+    if (this.queenPending) {
+      this.queenPending = false;
+      this.spawnQueen(alive);
     }
     const total = Math.min(56, 10 + Math.min(19, this.day) * 2 + this.threat() * 4);
     for (const p of alive) {

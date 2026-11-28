@@ -2129,6 +2129,22 @@ export class Renderer {
         }
         ctx.restore();
       }
+      // 巣の女王：紫の大きな輪と名札
+      if (z.qn) {
+        ctx.strokeStyle = `rgba(192,138,240,${0.5 + Math.sin(this.time * 3) * 0.25})`;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(z.x, z.y, r + 10, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.font = 'bold 12px "Noto Sans JP", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = 'rgba(0,0,0,0.8)';
+        ctx.strokeText('巣の女王', z.x, z.y - r - 16);
+        ctx.fillStyle = '#d6a8ff';
+        ctx.fillText('巣の女王', z.x, z.y - r - 16);
+      }
       // 略奪者：赤い輪と名札
       if (z.rd) {
         ctx.strokeStyle = 'rgba(224,88,62,0.85)';

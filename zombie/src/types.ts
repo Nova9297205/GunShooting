@@ -233,6 +233,8 @@ export interface ZombieSnap {
   elite?: boolean;
   /** 略奪者（人間） */
   rd?: boolean;
+  /** 巣の女王（2 体目のボス） */
+  qn?: boolean;
   /** 精鋭の特性：突進・再生・分裂・重装 */
   trait?: 'dash' | 'regen' | 'split' | 'armor';
   /** 予備動作（1 = 巨像の突進・2 = 巨像の地鳴り・3 = 這う者の噛みつき・4 = 酸を吐く者の構え） */
