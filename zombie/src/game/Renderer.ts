@@ -2,6 +2,7 @@
 // Renderer: カメラ・マップ・夜の暗闇＆懐中電灯ライティング・建築グリッド・HUD・ミニマップ
 //   見た目（キャラ・オブジェクト）の描画は Art.ts の ArtSet に委譲している
 // ============================================================
+import { drawItemIcon } from '../ui/ItemIcons';
 import { BUFF_NAME, type BuffId } from './food';
 import type { GameMode, ObjSnap, PlayerSnap, VehicleSnap, ViewState, WeaponId, ZombieSnap } from '../types';
 import { Tool } from '../types';
@@ -3197,7 +3198,8 @@ export class Renderer {
       const cy = yy + size / 2 - 4;
       switch (t.id) {
         case Tool.Melee: {
-          drawSlotIcon(ctx, 'axe', cx, cy);
+          if (me.mel) drawItemIcon(ctx, me.mel.id as ItemId, cx, cy, size * 0.78);
+          else drawSlotIcon(ctx, 'axe', cx, cy);
           // 近接武器：名前と耐久（残り%）
           const mm = me.mel ? MELEE_STATS[me.mel.id as MeleeId] : null;
           if (mm) {
@@ -3211,8 +3213,8 @@ export class Renderer {
         case Tool.Secondary: {
           const s = heldWeapon({ ...me, tool: t.id });
           locked = !s;
-          const icon = !s ? (t.id === Tool.Primary ? 'rifle' : 'pistol') : s.id === 'pistol' ? 'pistol' : s.id === 'shotgun' ? 'shotgun' : 'rifle';
-          drawSlotIcon(ctx, icon, cx, cy, locked);
+          if (s) drawItemIcon(ctx, s.id, cx, cy, size * 0.86);
+          else drawSlotIcon(ctx, t.id === Tool.Primary ? 'rifle' : 'pistol', cx, cy, locked);
           if (s) {
             label = `${s.w.mag}/${countItem(me.bag, effectiveStats(s.id, s.w).ammo)}`;
             warn = s.w.mag === 0;
@@ -3222,14 +3224,16 @@ export class Renderer {
         }
         case Tool.Meds: {
           const n = countItem(me.bag, 'bandage') + countItem(me.bag, 'medkit') + countItem(me.bag, 'stim') + countItem(me.bag, 'herbs') + countItem(me.bag, 'antitox');
-          drawSlotIcon(ctx, 'medkit', cx, cy, n <= 0);
+          // いちばん上等な回復アイテムの絵（なければ薄く救急キット）
+          const best = (['medkit', 'stim', 'bandage', 'antitox', 'herbs'] as ItemId[]).find((id) => countItem(me.bag, id) > 0) ?? 'medkit';
+          drawItemIcon(ctx, best, cx, cy, size * 0.66, n <= 0 ? 0.3 : 1);
           label = `×${n}`;
           warn = n <= 0;
           break;
         }
         case Tool.Food: {
           const n = countItem(me.bag, 'can') + countItem(me.bag, 'mre');
-          drawSlotIcon(ctx, 'food', cx, cy, n <= 0);
+          drawItemIcon(ctx, countItem(me.bag, 'mre') > countItem(me.bag, 'can') ? 'mre' : 'can', cx, cy, size * 0.66, n <= 0 ? 0.3 : 1);
           label = `×${n}`;
           warn = n <= 0;
           break;

@@ -4,6 +4,7 @@
 //   ・作業台のそばでは弾薬・医療品・アタッチメントの作成、装備中の武器の改造ができる
 //   ・拠点強化は バックパック → 共有倉庫 の順に素材を使う（作業台のそばで）
 // ============================================================
+import { itemIconURL } from './ItemIcons';
 import { BLUEPRINTS, bpTierOpen, BUILDS, RECIPES, type BuildKind } from '../game/constants';
 import { ATTACHMENTS, countItem, effectiveStats, ITEMS, type ItemId, isWeapon } from '../game/items';
 import { CROPS, type Facility, FACILITIES } from '../game/progression';
@@ -119,7 +120,7 @@ export class CraftMenu {
         const state = lvLock ? 'locked' : enough && !benchLock ? 'ready' : enough ? '' : 'short';
         const chip = lvLock ? `<span class="chip">🔒 作業台Lv${r.lv}</span>` : benchLock ? `<span class="chip warn">${r.station === 'stove' ? 'かまどへ' : '作業台へ'}</span>` : enough ? '<span class="chip ok">作成可能</span>' : '<span class="chip ng">素材不足</span>';
         return `<div class="ccard ${state}">
-          <div class="c-top"><span class="c-name">${r.bp ? '📘 ' : ''}${r.name}</span>${chip}</div>
+          <div class="c-top"><span class="c-name"><img class="c-icon" src="${itemIconURL(r.out.id)}" alt="" />${r.bp ? '📘 ' : ''}${r.name}</span>${chip}</div>
           <p>${r.desc}</p>
           <div class="c-act"><div class="costs">${costChips(cost, have)}</div><button class="btn small ${state === 'ready' ? 'go' : ''}" data-id="${r.id}" ${state === 'ready' ? '' : 'disabled'}>作成</button></div>
         </div>`;

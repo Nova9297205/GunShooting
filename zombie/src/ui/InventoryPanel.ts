@@ -10,20 +10,12 @@ import { FACTION_NAME, repEffect, repLabel } from '../game/factions';
 import { moraleLabel, type Trait, TRAIT_DESC, TRAIT_NAME } from '../game/people';
 const PEOPLE_ROLE: Record<string, string> = { cook: '料理人', gunsmith: '銃職人', nurse: '看護師', scav: '回収屋' };
 import { buyLot, buyPrice, sellPrice } from '../game/trade';
+import { itemIconURL } from './ItemIcons';
 import { MELEE_STATS, type MeleeId } from '../game/constants';
 import { AFFIX_NAMES, ATTACHMENTS, QUALITY, weaponLabel, capacityOf, effectiveStats, ITEMS, type ItemCat, type ItemId, isWeapon, loadKg, slotKg, WEAPON_STATS, type WeaponId } from '../game/items';
 import { PERKS, levelOf, MAX_SKILL_LV, SKILLS, xpForLevel } from '../game/progression';
 import type { PlayerSnap, Slot, StorageState } from '../types';
 
-const ICON: Record<ItemCat, string> = {
-  ammo: '⁞',
-  med: '✚',
-  food: '◍',
-  mat: '⚙',
-  att: '◎',
-  weapon: '▬',
-  misc: '◆',
-};
 const CAT_NAME: Record<ItemCat, string> = {
   ammo: '弾薬',
   med: '医療品',
@@ -231,7 +223,7 @@ export class InventoryPanel {
     const rm = this.ctx?.rep?.m ?? 0;
     const price = tr ? (act === 'cont' ? buyLot(s, rm).price : sellPrice(s.id, rm) * s.n) : 0;
     const tag = tr ? `<span class="price ${act === 'cont' ? 'buy' : 'sell'}">${price > 0 ? `💰${price}` : '×'}</span>` : '';
-    return `<div class="islot c-${d.cat} r${d.rarity}${q > 0 ? ' qual' : ''}${extra}" data-act="${act}" data-i="${i}"${sk}${qs}><span class="ic">${ICON[d.cat]}</span><span class="nm">${q > 0 ? `<b style="color:${QUALITY[q].color}">${QUALITY[q].name}</b> ` : ''}${d.name}</span>${sub}${badge}${mods ? `<span class="mod">+${mods}</span>` : ''}${tag}</div>`;
+    return `<div class="islot c-${d.cat} r${d.rarity}${q > 0 ? ' qual' : ''}${extra}" data-act="${act}" data-i="${i}"${sk}${qs} title="${s.w ? weaponLabel(s) : d.name}${s.n > 1 ? ` ×${s.n}` : ''}"><img class="ic-img" src="${itemIconURL(s.id)}" alt="" draggable="false" /><span class="nm">${q > 0 ? `<b style="color:${QUALITY[q].color}">${QUALITY[q].name}</b> ` : ''}${d.name}</span>${sub}${badge}${mods ? `<span class="mod">+${mods}</span>` : ''}${tag}</div>`;
   }
 
   /** 詳細欄：種類・効果・数値 */
@@ -274,7 +266,7 @@ export class InventoryPanel {
       const lot = buyLot(s, rm);
       rows.push(['売値', sp > 0 ? `💰${sp} / 個` : '買い取らない', sp > 0 ? 'up' : 'down'], ['買値', `💰${buyPrice(s, rm)} / 個${lot.n > 1 ? `（${lot.n} 個ずつ）` : ''}`, '']);
     }
-    this.detail.innerHTML = `<div class="d-name"${s.w?.q ? ` style="color:${QUALITY[s.w.q].color}"` : ''}>${s.w ? weaponLabel(s) : d.name}${s.n > 1 ? ` <small>×${s.n}</small>` : ''}</div>
+    this.detail.innerHTML = `<img class="d-icon" src="${itemIconURL(s.id)}" alt="" /><div class="d-name"${s.w?.q ? ` style="color:${QUALITY[s.w.q].color}"` : ''}>${s.w ? weaponLabel(s) : d.name}${s.n > 1 ? ` <small>×${s.n}</small>` : ''}</div>
       <div class="d-chips">${chips.join('')}</div>
       <p class="d-desc">${d.desc}</p>
       <dl>${rows.map(([k, v, c]) => `<dt>${k}</dt><dd class="${c}">${v}</dd>`).join('')}</dl>`;

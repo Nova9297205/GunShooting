@@ -1228,6 +1228,36 @@ input[type='range'] {
   font-size: 18px;
   line-height: 1;
 }
+.islot:not(.wide) .nm {
+  display: none;
+}
+.islot .ic-img {
+  width: 74%;
+  max-width: 52px;
+  aspect-ratio: 1;
+  object-fit: contain;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.6));
+  margin-top: -2px;
+}
+.islot.wide .ic-img {
+  width: 34px;
+  max-width: 34px;
+}
+.d-icon {
+  float: right;
+  width: 64px;
+  height: 64px;
+  margin: -4px 0 4px 8px;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.6));
+}
+.ccard .c-icon {
+  width: 34px;
+  height: 34px;
+  vertical-align: middle;
+  margin-right: 6px;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.6));
+}
 .islot.wide .ic {
   font-size: 16px;
 }
