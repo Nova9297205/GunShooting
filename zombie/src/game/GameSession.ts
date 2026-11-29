@@ -206,7 +206,11 @@ export class GameSession {
       this.upper = up.world;
       for (const t of up.tops) this.surface.setObj({ ...t });
       for (const ob of o.info.objs) this.putObj(ob);
-      for (const id of o.info.removed ?? []) this.surface.removeObj(id);
+      for (const id of o.info.removed ?? []) {
+        if (isUnderId(id)) this.under.removeObj(id);
+        if (isUpperId(id)) this.upper.removeObj(id);
+        this.surface.removeObj(id);
+      }
     }
     this.renderer = this.srend = new Renderer(o.canvas, this.surface, o.root ?? null);
     this.input = new InputController(o.canvas);
@@ -504,7 +508,11 @@ export class GameSession {
   receiveSnapshot(s: Snapshot): void {
     // オブジェクト差分は即時反映（建築・破壊・資源の再湧き）
     for (const ob of s.objs) this.putObj(ob);
-    for (const id of s.removed) this.surface.removeObj(id);
+    for (const id of s.removed) {
+      if (isUnderId(id)) this.under.removeObj(id);
+      if (isUpperId(id)) this.upper.removeObj(id);
+      this.surface.removeObj(id);
+    }
     if (s.storage) this.storage = s.storage;
 
     const now = performance.now() / 1000;

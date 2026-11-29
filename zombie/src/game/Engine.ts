@@ -778,6 +778,8 @@ export class HostSimulation {
     const lk = (data.extra as { locks?: [number, number[]][] } | undefined)?.locks;
     if (lk) sim.locks = new Map(lk.map(([k, v]) => [k, { levers: v, pulled: new Map() }]));
     for (const id of data.removed) {
+      if (isUnderId(id)) sim.under.removeObj(id);
+      if (isUpperId(id)) sim.upper.removeObj(id);
       sim.world.removeObj(id);
       sim.everRemoved.add(id);
     }
@@ -1364,6 +1366,13 @@ export class HostSimulation {
       if (sd === this.winterStart())
         this.events.push({ k: 'banner', t: '冬が来た', s: '雪が積もった。外は冷え、食べ物は乏しい。足跡を感染体に追われる', c: '#cfe6ff', snd: 'night' });
       this.writeDiary();
+      // 夜明け：倒されずに残った巨像・女王は、近くに誰もいなければ去る（増え続けないように）
+      for (const z of this.zombies) {
+        if (z.dead || z.type !== 'titan') continue;
+        if (this.players.some((q) => q.status !== 'dead' && Math.hypot(q.x - z.x, q.y - z.y) < 900)) continue;
+        z.dead = true;
+        this.events.push({ k: 'feed', cat: 'info', t: `${z.qn ? '巣の女王' : '巨像'}は夜明けとともに去っていった`, c: '#aab4c8' });
+      }
       this.milestoneMorning();
       this.newJobs(true);
       this.peopleAsk();
@@ -3075,12 +3084,22 @@ export class HostSimulation {
         const tpl = Math.floor(Math.random() * tpls.length);
         const bc: Broadcast = { id: this.bcSeq++, kind, tpl, text: fill(tpls[tpl], v), crate: id, layer, tx: at[0], ty: at[1], day: this.day };
         this.bcs.push(bc);
-        if (this.bcs.length > 12) this.bcs.shift();
+        // 古い放送：誰も見つけなかった箱は片づける（増え続けないように）
+        if (this.bcs.length > 12) this.dropBcCrate(this.bcs.shift()!);
         this.events.push({ k: 'feed', cat: 'info', t: `📻 謎の放送：${bc.text}`, c: '#d8b8f0', snd: 'alarm' });
         return true;
       }
     }
     return false;
+  }
+  private dropBcCrate(bc: Broadcast): void {
+    const W = bc.layer === 1 ? this.under : bc.layer === 2 ? this.upper : this.world;
+    const o = W.objects.get(bc.crate);
+    if (!o || !o.ready || this.players.some((p) => p.viewing === o.id || Math.hypot(p.x - (o.tx + 0.5) * TILE, p.y - (o.ty + 0.5) * TILE) < 700)) return;
+    W.removeObj(o.id);
+    this.contents.delete(o.id);
+    this.changed.delete(o.id);
+    this.removed.push(o.id);
   }
   /** 放送の箱を開けた */
   private bcFound(p: SimPlayer, id: number): void {
