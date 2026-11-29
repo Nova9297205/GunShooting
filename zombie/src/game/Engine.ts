@@ -956,6 +956,13 @@ export class HostSimulation {
       5: '無線の信頼度が Lv3 になると、遠くの依頼がもう1件届く。車のトランクで大量に持ち帰ろう',
       6: '雨の日はコート（布6）があると冷えにくい。雨水タンクで水を貯めて、シチューで休息済みに',
       7: '1週間生き延びた。遠くの★4の地区（軍用地・病院）で、良い武器と装備を探そう',
+      8: 'マンホール（地図 [B] の灰色の点）から下水道へ降りられる。地上の感染体に見つからず近道できるが、下水のガスで汚染が上がる',
+      9: '病院・倉庫などには 2 階がある（1 階の ▲ 階段）。感染体は階段を上がれないので、休むのにも使える',
+      10: '「謎の放送」の場所は地図に出ない。手がかりの文（救助パネルの下・地図 [B] の左下）から探そう',
+      11: 'かまどで料理を作ると、夜目・身軽・体ぽかぽかなどの効果がつく。材料は作業台 [C] の「クラフト・料理」で',
+      12: '設計図を読む（[X]/右クリック）とレシピを覚える。仲間と共有され、研究が進むと上の段階が開く',
+      13: '拠点強化で鶏小屋・浄水器を建てると、冬でも食べ物と水が届く。生存者の住居で仲間を増やせる',
+      14: this.runMode === 'endless' ? '期限なしモードは DAY 30 から感染体が進化し、巣の女王が来る。今のうちに拠点を固めよう' : '救助まであと半分。無線の部品は集まったか？ 地図の金色の◆を確かめよう',
     };
     const t = tips[this.day];
     if (t) this.events.push({ k: 'feed', cat: 'info', t: `DAY ${this.day}：${t}`, c: '#cfe8f6' });
@@ -3354,7 +3361,8 @@ export class HostSimulation {
     const kinds = (['fire', 'blackout', 'flood', 'nest'] as const).filter((k) => has(k) < (k === 'fire' || k === 'flood' ? 1 : 2));
     if (!kinds.length) return;
     const kind = kinds[Math.floor(Math.random() * kinds.length)];
-    const far = (x: number, y: number) => Math.hypot(x - BASE_TX, y - BASE_TY) > 22;
+    // 火事・縄張りは広がるので、拠点から十分離れた所に（広がっても拠点に届かない）
+    const far = (x: number, y: number) => Math.hypot(x - BASE_TX, y - BASE_TY) > (kind === 'fire' || kind === 'nest' ? 40 : 22);
     let at: [number, number] | null = null;
     for (let t = 0; t < 200 && !at; t++) {
       if (kind === 'flood') {
@@ -3398,7 +3406,7 @@ export class HostSimulation {
       const cx = (q.x + 0.5) * TILE;
       const cy = (q.y + 0.5) * TILE;
       for (const p of this.players) {
-        if (p.status !== 'alive' || p.veh !== undefined || p.layer || Math.hypot(p.x - cx, p.y - cy) > R) continue;
+        if (p.status !== 'alive' || p.veh !== undefined || p.layer || inBase(p.x, p.y) || Math.hypot(p.x - cx, p.y - cy) > R) continue;
         this.damagePlayer(p, 5);
         this.pop(p, '火事！ 熱い — 離れろ', '#e0803a');
       }

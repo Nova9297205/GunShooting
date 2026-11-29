@@ -2501,10 +2501,10 @@ body > .note-card {
 }
 .achv-toasts {
   position: absolute;
-  top: 64px;
+  bottom: 70px;
   right: 12px;
   display: flex;
-  flex-direction: column;
+  flex-direction: column-reverse;
   gap: 6px;
   z-index: 60;
   pointer-events: none;
