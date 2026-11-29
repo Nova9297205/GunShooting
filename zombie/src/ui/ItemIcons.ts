@@ -7,6 +7,8 @@ import { ITEMS, type ItemId } from '../game/items';
 
 type C = CanvasRenderingContext2D;
 const S = 64;
+/** 描く解像度（高精細な画面でもにじまないように 2 倍で描く） */
+const RES = 2;
 
 const OUT = 'rgba(8,8,6,0.85)';
 
@@ -147,61 +149,357 @@ function bowl(c: C, soup: string, garnish: string[]): void {
   shine(c, 13, 37, 3, 8, 0.25);
 }
 
-// ---------------- 武器（横向きのシルエットを陰影つきで） ----------------
-function weapon(c: C, id: string): void {
-  c.translate(32, 32);
-  c.scale(1.08, 1.25);
-  c.translate(-32, -32);
-  const steel = grad(c, 0, 18, 0, 46, '#6a6e74', '#24262a');
-  const wood = grad(c, 0, 20, 0, 46, '#a8683a', '#5a3216');
-  const poly = (pts: number[], fill: string | CanvasGradient) => {
-    c.beginPath();
-    c.moveTo(pts[0], pts[1]);
-    for (let i = 2; i < pts.length; i += 2) c.lineTo(pts[i], pts[i + 1]);
-    c.closePath();
-    fs(c, fill);
-  };
-  if (id === 'pistol') {
-    poly([12, 22, 52, 22, 52, 31, 30, 31, 28, 46, 18, 46, 20, 31, 12, 31], steel);
-    poly([20, 31, 28, 31, 27, 44, 19, 44], grad(c, 0, 30, 0, 46, '#3a3430', '#1a1614'));
-    shine(c, 14, 23.5, 36, 2, 0.35);
-    c.strokeStyle = OUT;
-    c.lineWidth = 1.5;
-    c.beginPath();
-    c.arc(30, 34, 3.5, 0, Math.PI);
-    c.stroke();
-  } else if (id === 'smg') {
-    poly([6, 24, 46, 24, 46, 21, 58, 21, 58, 27, 46, 27, 46, 31, 34, 31, 33, 44, 26, 44, 27, 31, 12, 31, 6, 34], steel);
-    poly([30, 31, 36, 31, 37, 50, 31, 50], '#1e2024');
-    shine(c, 8, 25, 36, 1.8, 0.3);
-  } else if (id === 'rifle') {
-    poly([2, 26, 12, 24, 44, 24, 44, 22, 62, 22, 62, 26, 44, 27, 44, 30, 36, 30, 38, 44, 30, 44, 29, 30, 14, 30, 4, 36], steel);
-    poly([26, 30, 32, 30, 30, 46, 24, 46], '#202226');
-    poly([44, 26, 56, 26, 56, 30, 44, 30], grad(c, 0, 26, 0, 31, '#556048', '#2a3024'));
-    shine(c, 14, 24.8, 28, 1.6, 0.3);
-  } else if (id === 'shotgun') {
-    poly([2, 28, 20, 24, 60, 24, 60, 28, 20, 30, 6, 36], steel);
-    poly([2, 28, 18, 25, 20, 31, 6, 37], wood);
-    poly([34, 28, 50, 28, 50, 33, 34, 33], wood);
-    shine(c, 22, 24.8, 36, 1.6, 0.3);
-  } else if (id === 'hunting') {
-    poly([2, 28, 24, 24, 62, 24, 62, 27, 24, 30, 8, 37], wood);
-    poly([22, 23, 62, 23, 62, 26, 22, 27], steel);
-    rr(c, 26, 16, 18, 6, 2);
-    fs(c, grad(c, 0, 16, 0, 22, '#4a4e54', '#1a1c1e'));
-    c.strokeStyle = OUT;
-    c.lineWidth = 2;
-    c.beginPath();
-    c.moveTo(36, 27);
-    c.lineTo(40, 33);
-    c.stroke();
-  } else if (id === 'dmr') {
-    poly([2, 27, 14, 24, 50, 24, 50, 22, 62, 22, 62, 25, 50, 27, 46, 30, 32, 30, 33, 42, 26, 42, 26, 30, 14, 30, 4, 35], steel);
-    rr(c, 20, 15, 22, 6, 2);
-    fs(c, grad(c, 0, 15, 0, 21, '#4a4e54', '#1a1c1e'));
-    poly([28, 30, 33, 30, 33, 46, 28, 46], '#202226');
-    shine(c, 16, 24.8, 30, 1.6, 0.3);
+// ---------------- 武器（部品ごとに描いた横向きの絵。長物は少し斜めに） ----------------
+const STEEL = ['#9aa2ac', '#5a6068', '#2a2d32'];
+const POLY = ['#4a4c50', '#2a2b2e', '#141516'];
+const WOOD = ['#c48450', '#8a5228', '#4e2a12'];
+const TAN = ['#c2ad80', '#8e7a52', '#54462c'];
+function vg(c: C, y0: number, y1: number, col: string[]): CanvasGradient {
+  const g = c.createLinearGradient(0, y0, 0, y1);
+  g.addColorStop(0, col[0]);
+  g.addColorStop(0.45, col[1]);
+  g.addColorStop(1, col[2]);
+  return g;
+}
+function poly(c: C, pts: number[], fill: string | CanvasGradient, lw = 1.4): void {
+  c.beginPath();
+  c.moveTo(pts[0], pts[1]);
+  for (let i = 2; i < pts.length; i += 2) c.lineTo(pts[i], pts[i + 1]);
+  c.closePath();
+  fs(c, fill, lw);
+}
+function box(c: C, x: number, y: number, w: number, h: number, col: string[], r = 1, lw = 1.4): void {
+  rr(c, x, y, w, h, r);
+  fs(c, vg(c, y, y + h, col), lw);
+}
+/** 縦の刻み（溝・レールの歯） */
+function ticks(c: C, x0: number, x1: number, y0: number, y1: number, step: number, col = 'rgba(0,0,0,0.55)', lw = 0.9): void {
+  c.strokeStyle = col;
+  c.lineWidth = lw;
+  c.beginPath();
+  for (let x = x0; x <= x1; x += step) {
+    c.moveTo(x, y0);
+    c.lineTo(x, y1);
   }
+  c.stroke();
+}
+function hl(c: C, x0: number, x1: number, y: number, a = 0.5, lw = 0.9): void {
+  c.strokeStyle = `rgba(255,255,255,${a})`;
+  c.lineWidth = lw;
+  c.beginPath();
+  c.moveTo(x0, y);
+  c.lineTo(x1, y);
+  c.stroke();
+}
+/** 用心鉄（引き金の囲い）と引き金 */
+function guard(c: C, x0: number, x1: number, y: number, d: number): void {
+  c.beginPath();
+  c.moveTo(x0, y);
+  c.lineTo(x0, y + d * 0.6);
+  c.quadraticCurveTo(x0, y + d, x0 + (x1 - x0) * 0.4, y + d);
+  c.lineTo(x1, y + d * 0.8);
+  c.lineTo(x1, y);
+  c.lineWidth = 3.2;
+  c.strokeStyle = OUT;
+  c.stroke();
+  c.lineWidth = 1.6;
+  c.strokeStyle = '#3a3c40';
+  c.stroke();
+  c.beginPath();
+  c.moveTo(x0 + (x1 - x0) * 0.55, y);
+  c.quadraticCurveTo(x0 + (x1 - x0) * 0.45, y + d * 0.5, x0 + (x1 - x0) * 0.6, y + d * 0.75);
+  c.lineWidth = 1.6;
+  c.strokeStyle = '#121212';
+  c.stroke();
+}
+/** 木目 */
+function grain(c: C, pts: number[][]): void {
+  c.strokeStyle = 'rgba(40,18,6,0.35)';
+  c.lineWidth = 0.8;
+  for (const p of pts) {
+    c.beginPath();
+    c.moveTo(p[0], p[1]);
+    c.quadraticCurveTo(p[2], p[3], p[4], p[5]);
+    c.stroke();
+  }
+}
+/** スコープ（x: 接眼側の端, y: 筒の中心, len: 長さ） */
+function scope(c: C, x: number, y: number, len: number, body = STEEL): void {
+  // 台座
+  box(c, x + len * 0.28, y + 2, 3, 4.5, POLY, 0.5, 1.1);
+  box(c, x + len * 0.62, y + 2, 3, 4.5, POLY, 0.5, 1.1);
+  // 接眼・筒・対物
+  poly(c, [x, y - 3.6, x + len * 0.2, y - 2.6, x + len * 0.2, y + 2.6, x, y + 3.6], vg(c, y - 4, y + 4, POLY), 1.2);
+  box(c, x + len * 0.18, y - 2.6, len * 0.6, 5.2, POLY, 1.5, 1.2);
+  poly(c, [x + len * 0.76, y - 2.6, x + len * 0.88, y - 4.6, x + len, y - 4.6, x + len, y + 4.6, x + len * 0.88, y + 4.6, x + len * 0.76, y + 2.6], vg(c, y - 5, y + 5, POLY), 1.2);
+  // 調整ノブ
+  box(c, x + len * 0.42, y - 5.4, 4, 3, body, 0.6, 1);
+  hl(c, x + len * 0.2, x + len * 0.76, y - 1.4, 0.4, 0.9);
+  // レンズの光
+  c.fillStyle = '#7ec8f0';
+  rr(c, x + len - 1.6, y - 3.4, 1.8, 6.8, 0.8);
+  c.fill();
+  c.fillStyle = 'rgba(255,255,255,0.8)';
+  c.fillRect(x + len - 1.2, y - 2.6, 0.8, 2);
+}
+
+function pistol(c: C): void {
+  // 握り（フレーム）
+  c.beginPath();
+  c.moveTo(7, 26);
+  c.lineTo(56, 26);
+  c.lineTo(56, 31);
+  c.lineTo(31, 31);
+  c.lineTo(26, 33);
+  c.lineTo(23, 52);
+  c.quadraticCurveTo(22.5, 55, 19, 55);
+  c.lineTo(8, 55);
+  c.quadraticCurveTo(4.5, 55, 5, 51);
+  c.lineTo(9, 32);
+  c.closePath();
+  fs(c, vg(c, 26, 55, POLY), 1.6);
+  // 握りのすべり止め
+  c.save();
+  c.clip();
+  c.fillStyle = 'rgba(255,255,255,0.08)';
+  for (let y = 35; y < 54; y += 2.4) for (let x = 6 + (y % 4.8 > 2 ? 1.2 : 0); x < 24; x += 2.4) c.fillRect(x - ((y - 35) * 0.2), y, 1.1, 1.1);
+  c.restore();
+  // 弾倉の底
+  box(c, 6, 53.5, 16, 3, POLY, 1, 1.2);
+  // フレーム前のレール
+  ticks(c, 40, 54, 28, 30.5, 2.6);
+  guard(c, 26, 38, 31, 8);
+  // スライド
+  box(c, 5, 14, 52, 12.5, STEEL, 1.8, 1.6);
+  // 前後の照準
+  box(c, 51, 11.5, 3, 3, POLY, 0.4, 1);
+  box(c, 7, 11.5, 5, 3, POLY, 0.4, 1);
+  // 銃口
+  c.fillStyle = '#0c0c0c';
+  rr(c, 55.6, 17.5, 2, 4, 0.6);
+  c.fill();
+  // 後ろの刻み・排莢口
+  ticks(c, 9, 18, 16.5, 24, 2, 'rgba(0,0,0,0.6)', 1);
+  rr(c, 30, 16, 11, 4.5, 0.8);
+  fs(c, '#16181a', 1);
+  hl(c, 7, 55, 15.6, 0.55, 1.1);
+  c.strokeStyle = 'rgba(0,0,0,0.35)';
+  c.lineWidth = 0.8;
+  c.beginPath();
+  c.moveTo(6, 23.5);
+  c.lineTo(56, 23.5);
+  c.stroke();
+}
+
+function smg(c: C): void {
+  // 伸縮の銃床（細い棒 2 本と肩当て）
+  box(c, 6, 12.5, 22, 2.6, STEEL, 1, 1.1);
+  box(c, 6, 19, 22, 2.6, STEEL, 1, 1.1);
+  box(c, 2, 9, 5.5, 16, POLY, 1.5, 1.3);
+  // 弾倉（前にそった形）
+  c.beginPath();
+  c.moveTo(54, 19);
+  c.lineTo(61, 19);
+  c.quadraticCurveTo(63, 30, 68, 40);
+  c.lineTo(61.5, 42);
+  c.quadraticCurveTo(56, 31, 54, 19);
+  c.closePath();
+  fs(c, vg(c, 19, 42, POLY), 1.4);
+  ticks(c, 57, 57, 22, 34, 3, 'rgba(255,255,255,0.12)', 1);
+  // 握り
+  poly(c, [33, 20, 42, 20, 41, 23, 38.5, 37, 31, 37, 32, 23], vg(c, 20, 37, POLY), 1.4);
+  guard(c, 41, 51, 20, 6.5);
+  // 機関部
+  box(c, 26, 9.5, 36, 10.5, STEEL, 1.6, 1.5);
+  // 上のコッキング筒・照門・照星
+  box(c, 46, 7, 32, 3.5, STEEL, 1.2, 1.1);
+  c.beginPath();
+  c.arc(31, 8.2, 2.6, 0, Math.PI * 2);
+  fs(c, '#2a2c30', 1.1);
+  c.beginPath();
+  c.arc(75, 5.6, 2.6, Math.PI, 0);
+  c.lineWidth = 2.6;
+  c.strokeStyle = OUT;
+  c.stroke();
+  c.lineWidth = 1.2;
+  c.strokeStyle = '#5a6068';
+  c.stroke();
+  // 前の握り（溝つき）
+  poly(c, [62, 10.5, 80, 11.5, 80, 18.5, 62, 20.5], vg(c, 10, 21, POLY), 1.4);
+  ticks(c, 65, 78, 12.5, 18.5, 2.4, 'rgba(0,0,0,0.7)', 1);
+  // 銃身
+  box(c, 80, 12.6, 9, 4, STEEL, 0.6, 1.1);
+  box(c, 87, 11.8, 4, 5.6, POLY, 0.6, 1.1);
+  hl(c, 28, 60, 11.2, 0.5, 1);
+  rr(c, 46, 12.5, 8, 3.5, 0.6);
+  fs(c, '#141618', 0.8);
+}
+
+function rifle(c: C, furn = POLY, dmr = false): void {
+  const end = dmr ? 104 : 98;
+  // 銃床
+  c.beginPath();
+  c.moveTo(1, 9);
+  c.lineTo(5, 8.5);
+  c.lineTo(24, 12.5);
+  c.lineTo(24, 20.5);
+  c.lineTo(5, 26.5);
+  c.lineTo(1, 26.5);
+  c.closePath();
+  fs(c, vg(c, 8, 27, furn), 1.5);
+  box(c, 0, 8.5, 3, 18.5, POLY, 0.8, 1.2);
+  if (dmr) box(c, 7, 6, 14, 4, furn, 1.4, 1.1);
+  box(c, 22, 12.5, 7, 5.5, POLY, 0.8, 1.2);
+  // 弾倉（少しそる）
+  c.beginPath();
+  c.moveTo(40, 21);
+  c.lineTo(48, 21);
+  c.quadraticCurveTo(48.5, 30, 51, 37);
+  c.lineTo(43, 38.5);
+  c.quadraticCurveTo(41, 30, 40, 21);
+  c.closePath();
+  fs(c, vg(c, 21, 39, dmr ? POLY : STEEL), 1.4);
+  ticks(c, 44, 46, 24, 34, 2, 'rgba(0,0,0,0.4)', 0.9);
+  // 握り
+  poly(c, [29, 20.5, 37, 20.5, 35.5, 23, 32, 35, 24.5, 34, 28.5, 23], vg(c, 20, 35, furn), 1.4);
+  guard(c, 36, 41, 22, 5);
+  // 下の機関部・上の機関部
+  poly(c, [27, 16.5, 52, 16.5, 52, 21.5, 46, 22.5, 36, 22.5, 28, 21], vg(c, 16, 23, POLY), 1.3);
+  box(c, 27, 9.5, 26, 7.5, STEEL, 1.2, 1.4);
+  // 上のレール（歯つき）
+  box(c, 29, 6.5, 30, 3.2, POLY, 0.4, 1.1);
+  ticks(c, 31, 57, 6.8, 9.2, 2.2, 'rgba(255,255,255,0.18)', 0.9);
+  // 排莢口・前の握り（通気の穴）
+  rr(c, 38, 11.5, 8, 3, 0.5);
+  fs(c, '#121416', 0.8);
+  const hg = dmr ? 84 : 78;
+  box(c, 53, 9, hg - 53, 9.5, furn, 1.8, 1.4);
+  c.fillStyle = 'rgba(0,0,0,0.6)';
+  for (let x = 57; x < hg - 3; x += 4.5) {
+    rr(c, x, 11.5, 2.8, 4.5, 1.3);
+    c.fill();
+  }
+  hl(c, 55, hg - 2, 10.3, 0.25, 0.9);
+  // 銃身・照星・銃口
+  box(c, hg, 11.8, end - hg - 5, 3.2, STEEL, 0.6, 1.1);
+  if (!dmr) poly(c, [hg + 2, 11.8, hg + 4, 4, hg + 6.5, 4, hg + 8, 11.8], vg(c, 4, 12, POLY), 1.1);
+  box(c, end - 6, 10.6, 6, 5.6, POLY, 0.6, 1.1);
+  ticks(c, end - 4.5, end - 1, 11.6, 15.2, 1.8, 'rgba(255,255,255,0.2)', 0.8);
+  hl(c, 29, 52, 10.6, 0.55, 1);
+  if (dmr) {
+    scope(c, 26, 1.5, 32);
+    // たたんだ二脚
+    box(c, 70, 18.5, 14, 2, STEEL, 0.8, 1);
+  } else {
+    // 槓桿
+    box(c, 24.5, 9.8, 4, 2.4, STEEL, 0.4, 1);
+  }
+}
+
+function shotgun(c: C): void {
+  // 木の銃床（握りの曲線つき）
+  c.beginPath();
+  c.moveTo(1, 9);
+  c.lineTo(5, 8);
+  c.quadraticCurveTo(18, 12, 28, 13);
+  c.lineTo(31, 13);
+  c.lineTo(32, 21);
+  c.quadraticCurveTo(26, 21, 23, 24);
+  c.lineTo(5, 28);
+  c.lineTo(1, 28);
+  c.closePath();
+  fs(c, vg(c, 8, 28, WOOD), 1.5);
+  grain(c, [
+    [6, 14, 16, 16, 28, 15.5],
+    [6, 19, 14, 20, 24, 19.5],
+    [6, 24, 12, 23.5, 20, 22.5],
+  ]);
+  box(c, 0, 8, 3.2, 20.5, POLY, 0.8, 1.2);
+  guard(c, 34, 45, 21, 5.5);
+  // 機関部
+  box(c, 30, 10.5, 19, 11, STEEL, 1.4, 1.5);
+  rr(c, 36, 13, 9, 3.5, 0.5);
+  fs(c, '#141618', 0.8);
+  hl(c, 32, 48, 11.8, 0.5, 1);
+  // 弾倉の筒・銃身
+  box(c, 48, 15, 44, 4, ['#6a7078', '#3a3e44', '#1e2024'], 1.5, 1.2);
+  box(c, 48, 10.5, 54, 4.2, STEEL, 1.5, 1.3);
+  hl(c, 50, 100, 11.6, 0.55, 0.9);
+  c.fillStyle = '#e8e0c0';
+  c.beginPath();
+  c.arc(99.5, 9.8, 1.2, 0, Math.PI * 2);
+  c.fill();
+  // ポンプ（溝つきの木）
+  box(c, 60, 13.5, 20, 7.5, WOOD, 2.5, 1.4);
+  ticks(c, 63, 77, 15, 19.5, 2.4, 'rgba(40,18,6,0.6)', 1);
+}
+
+function hunting(c: C): void {
+  // 銃床（1 枚の木）
+  c.beginPath();
+  c.moveTo(1, 11);
+  c.lineTo(5, 9.5);
+  c.quadraticCurveTo(16, 13, 26, 15);
+  c.lineTo(84, 15);
+  c.lineTo(86, 17);
+  c.lineTo(84, 19.5);
+  c.lineTo(46, 20.5);
+  c.lineTo(42, 21);
+  c.quadraticCurveTo(38, 22, 37, 27);
+  c.lineTo(32, 27);
+  c.quadraticCurveTo(31, 22, 28, 21.5);
+  c.lineTo(5, 28.5);
+  c.lineTo(1, 28.5);
+  c.closePath();
+  fs(c, vg(c, 9, 29, WOOD), 1.5);
+  grain(c, [
+    [6, 15, 16, 17, 27, 17.5],
+    [6, 21, 14, 21.5, 24, 21],
+    [50, 17, 66, 16.6, 82, 17.4],
+  ]);
+  hl(c, 30, 83, 16, 0.25, 0.9);
+  box(c, 0, 9.5, 3.4, 19.5, POLY, 0.8, 1.2);
+  guard(c, 39, 47, 20.5, 4.5);
+  // 銃身・機関部
+  box(c, 52, 12.2, 50, 3, STEEL, 0.6, 1.1);
+  box(c, 30, 11, 23, 5, STEEL, 1.2, 1.3);
+  hl(c, 32, 100, 12.6, 0.5, 0.9);
+  // ボルトの取っ手
+  c.beginPath();
+  c.moveTo(34, 14);
+  c.lineTo(31, 21);
+  c.lineWidth = 2.6;
+  c.strokeStyle = OUT;
+  c.stroke();
+  c.lineWidth = 1.3;
+  c.strokeStyle = '#8a9098';
+  c.stroke();
+  c.beginPath();
+  c.arc(30.6, 22, 2, 0, Math.PI * 2);
+  fs(c, vg(c, 20, 24, STEEL), 1);
+  scope(c, 30, 4.5, 38);
+}
+
+function weapon(c: C, id: string): void {
+  if (id === 'pistol') {
+    c.translate(32, 33);
+    c.rotate(-0.08);
+    c.scale(0.98, 0.98);
+    c.translate(-30, -34);
+    pistol(c);
+    return;
+  }
+  const len = id === 'smg' ? 92 : id === 'dmr' ? 105 : 103;
+  const k = id === 'smg' ? 0.69 : 0.645;
+  c.translate(32.5, 34);
+  c.rotate(-0.58);
+  c.scale(k, k);
+  c.translate(-len / 2, -20);
+  if (id === 'smg') smg(c);
+  else if (id === 'rifle') rifle(c);
+  else if (id === 'dmr') rifle(c, TAN, true);
+  else if (id === 'shotgun') shotgun(c);
+  else if (id === 'hunting') hunting(c);
 }
 
 // ---------------- 1 つずつの絵 ----------------
@@ -997,9 +1295,10 @@ export function itemIconCanvas(id: ItemId): HTMLCanvasElement {
   let cv = cache.get(id);
   if (cv) return cv;
   cv = document.createElement('canvas');
-  cv.width = S;
-  cv.height = S;
+  cv.width = S * RES;
+  cv.height = S * RES;
   const c = cv.getContext('2d')!;
+  c.scale(RES, RES);
   c.lineJoin = 'round';
   c.lineCap = 'round';
   // 下に小さな影
