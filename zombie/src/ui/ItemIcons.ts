@@ -839,55 +839,74 @@ const DRAW: Partial<Record<ItemId, (c: C) => void>> = {
     c.fill();
   },
   holo: (c) => {
-    // 土台とレールの留め具
-    box(c, 6, 40, 52, 8, POLY, 1.5, 1.5);
-    ticks(c, 10, 54, 46, 47.5, 3, 'rgba(255,255,255,0.15)', 0.9);
-    box(c, 44, 42, 10, 9, STEEL, 1.5, 1.2);
+    // 斜め後ろから見た形：前へ長い本体の上に、横長で筒抜けの窓（フード）
+    const D = ['#5a5e66', '#2e3136', '#141516'];
+    const SIDE = ['#3a3d42', '#202226', '#0e0f10'];
+    // 土台（レール留め）
+    poly(c, [4, 48, 41, 48, 62, 34, 62, 38.5, 41, 53, 4, 53], vg(c, 34, 53, POLY), 1.4);
+    ticks(c, 7, 39, 50, 52, 3, 'rgba(255,255,255,0.15)', 0.9);
+    // 本体：横・上・後ろの面
+    poly(c, [40, 40, 60, 27, 60, 35, 40, 48], vg(c, 27, 48, SIDE), 1.4);
+    poly(c, [6, 40, 26, 27, 60, 27, 40, 40], grad(c, 0, 27, 0, 40, '#7a8088', '#4a4e54'), 1.4);
+    box(c, 6, 40, 34, 8, D, 1, 1.4);
+    box(c, 12, 42, 5, 4, POLY, 1, 0.9);
+    box(c, 19, 42, 5, 4, POLY, 1, 0.9);
     c.beginPath();
-    c.arc(49, 46.5, 2.2, 0, Math.PI * 2);
-    fs(c, '#1a1c1e', 1);
-    // 本体（電池・ボタン）
-    box(c, 8, 30, 30, 11, ['#4a4e54', '#2a2c30', '#141516'], 2, 1.4);
-    box(c, 13, 33, 5, 4.5, POLY, 1, 1);
-    box(c, 20, 33, 5, 4.5, POLY, 1, 1);
-    // 窓の囲い
+    c.arc(54, 33.5, 1.8, 0, Math.PI * 2);
+    fs(c, vg(c, 31, 36, STEEL), 0.9);
+    // フード：横と上の薄い板
+    poly(c, [40, 18, 48, 13, 48, 35, 40, 40], vg(c, 10, 40, SIDE), 1.4);
+    poly(c, [6, 18, 14, 13, 48, 13, 40, 18], grad(c, 0, 13, 0, 18, '#8a9098', '#4a4e54'), 1.4);
+    hl(c, 16, 46, 14, 0.35, 0.9);
+    // 窓の中：筒の内壁（暗い）・向こうの出口のガラス
+    rr(c, 10, 21, 26, 19, 1.2);
+    c.save();
+    c.clip();
+    c.fillStyle = '#121416';
+    c.fillRect(8, 19, 30, 23);
+    c.fillStyle = grad(c, 18, 16, 44, 35, 'rgba(140,220,240,0.85)', 'rgba(40,115,130,0.9)');
+    c.fillRect(18, 16, 26, 19);
+    c.strokeStyle = 'rgba(0,0,0,0.65)';
+    c.lineWidth = 1;
     c.beginPath();
-    c.moveTo(30, 41);
-    c.lineTo(30, 16);
-    c.quadraticCurveTo(30, 12, 34, 12);
-    c.lineTo(54, 12);
-    c.quadraticCurveTo(58, 12, 58, 16);
-    c.lineTo(58, 41);
-    c.lineTo(53, 41);
-    c.lineTo(53, 17);
-    c.lineTo(35, 17);
-    c.lineTo(35, 41);
-    c.closePath();
-    fs(c, vg(c, 12, 41, ['#555960', '#2e3136', '#141516']), 1.5);
-    hl(c, 33, 55, 13.8, 0.45, 1.1);
-    // ガラスと赤い照準
-    rr(c, 35, 17, 18, 24, 1);
-    c.fillStyle = 'rgba(120,200,240,0.28)';
-    c.fill();
-    c.fillStyle = 'rgba(255,255,255,0.35)';
-    c.beginPath();
-    c.moveTo(36, 18);
-    c.lineTo(41, 18);
-    c.lineTo(36, 26);
-    c.closePath();
-    c.fill();
-    c.shadowColor = '#ff2a1a';
-    c.shadowBlur = 5;
-    c.strokeStyle = '#ff4a3a';
-    c.lineWidth = 1.2;
-    c.beginPath();
-    c.arc(44, 29, 5.5, 0, Math.PI * 2);
+    c.moveTo(10, 40);
+    c.lineTo(18, 35);
+    c.lineTo(18, 16);
+    c.moveTo(18, 35);
+    c.lineTo(44, 35);
     c.stroke();
-    c.fillStyle = '#ff6a5a';
+    c.fillStyle = 'rgba(255,255,255,0.4)';
     c.beginPath();
-    c.arc(44, 29, 1.4, 0, Math.PI * 2);
+    c.moveTo(18, 29);
+    c.lineTo(30, 16);
+    c.lineTo(34, 16);
+    c.lineTo(18, 33);
+    c.closePath();
+    c.fill();
+    // 赤い照準（輪と点）
+    c.shadowColor = '#ff2a1a';
+    c.shadowBlur = 6;
+    c.strokeStyle = '#ff5040';
+    c.lineWidth = 1.3;
+    c.beginPath();
+    c.arc(27.5, 28, 4.6, 0, Math.PI * 2);
+    c.stroke();
+    c.fillStyle = '#ff7060';
+    c.beginPath();
+    c.arc(27.5, 28, 1.3, 0, Math.PI * 2);
     c.fill();
     c.shadowBlur = 0;
+    c.restore();
+    // 手前の枠（細い）
+    c.beginPath();
+    c.roundRect(6, 18, 34, 23, 2);
+    c.roundRect(10, 21, 26, 19, 1.2);
+    c.fillStyle = vg(c, 18, 41, D);
+    c.fill('evenodd');
+    c.lineWidth = 1.4;
+    c.strokeStyle = OUT;
+    c.stroke();
+    hl(c, 8, 38, 19.4, 0.5, 1);
   },
   suppressor: (c) => {
     c.translate(32, 32);
@@ -922,44 +941,46 @@ const DRAW: Partial<Record<ItemId, (c: C) => void>> = {
     c.fill();
   },
   extmag: (c) => {
-    c.translate(32, 32);
-    c.rotate(-0.18);
-    c.translate(-32, -32);
-    // 上に見える弾
+    // ドラム弾倉（丸い大容量の弾倉）
+    // 上の差し込み部と弾
     c.save();
-    c.translate(23, 7.5);
+    c.translate(25.5, 6.5);
     c.rotate(Math.PI / 2);
-    cartridge(c, 0, 0, 20, 6.5, '#c87a40');
+    cartridge(c, 0, 0, 16, 6, '#c87a40');
     c.restore();
-    // 長いそった弾倉
+    poly(c, [24, 9, 38, 9, 39, 24, 23, 24], grad(c, 23, 0, 39, 0, '#5a5e66', '#141516'), 1.5);
+    ticks(c, 27, 35, 12, 21, 4, 'rgba(255,255,255,0.15)', 1);
+    // ドラム
     c.beginPath();
-    c.moveTo(18, 11);
-    c.lineTo(38, 11);
-    c.quadraticCurveTo(39, 36, 50, 55);
-    c.lineTo(32, 59);
-    c.quadraticCurveTo(22, 38, 18, 11);
-    c.closePath();
-    fs(c, grad(c, 18, 0, 48, 0, '#5a5e66', '#121316'), 1.6);
-    c.save();
-    c.clip();
-    // 縦の筋・残弾の窓
-    c.strokeStyle = 'rgba(255,255,255,0.14)';
+    c.arc(31, 39, 20, 0, Math.PI * 2);
+    const g = c.createRadialGradient(25, 32, 3, 31, 39, 21);
+    g.addColorStop(0, '#5e626a');
+    g.addColorStop(0.7, '#2a2c30');
+    g.addColorStop(1, '#111214');
+    fs(c, g, 1.8);
+    c.beginPath();
+    c.arc(31, 39, 16, 0, Math.PI * 2);
     c.lineWidth = 1.2;
-    c.beginPath();
-    c.moveTo(24, 14);
-    c.quadraticCurveTo(28, 38, 37, 56);
+    c.strokeStyle = 'rgba(0,0,0,0.6)';
     c.stroke();
-    c.fillStyle = '#0c0d0e';
-    for (let i = 0; i < 4; i++) {
+    c.beginPath();
+    c.arc(31, 39, 17.5, Math.PI * 1.05, Math.PI * 1.6);
+    c.strokeStyle = 'rgba(255,255,255,0.35)';
+    c.lineWidth = 1.4;
+    c.stroke();
+    // 鋲
+    c.fillStyle = '#8a9098';
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + 0.3;
       c.beginPath();
-      c.arc(31.5 + i * 2.2, 22 + i * 7, 1.4, 0, Math.PI * 2);
+      c.arc(31 + Math.cos(a) * 12.5, 39 + Math.sin(a) * 12.5, 1.1, 0, Math.PI * 2);
       c.fill();
     }
-    c.restore();
-    // 底板
-    poly(c, [30, 57, 52, 52, 54, 57, 32, 62], vg(c, 52, 62, POLY), 1.3);
-    // 拡張の印（橙の帯）
-    poly(c, [20.5, 30, 38.5, 30, 40, 35, 21.8, 35], '#e0902a', 1);
+    // まん中の巻き上げつまみ
+    c.beginPath();
+    c.arc(31, 39, 6, 0, Math.PI * 2);
+    fs(c, vg(c, 33, 45, STEEL), 1.3);
+    poly(c, [29.5, 33.5, 32.5, 33.5, 32.5, 44.5, 29.5, 44.5], vg(c, 33, 45, POLY), 1);
   },
   grip: (c) => {
     // 上のレール留め（歯つき）
